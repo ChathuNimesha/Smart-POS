@@ -7,12 +7,18 @@ const list = (rows, f) => `<ul>${rows.map((r) => `<li>${f(r)}</li>`).join('')}</
 /** Build campaign content from a rule. Returns null when there is nothing worth sending. */
 async function buildContent(rule) {
   const params = typeof rule.params === 'string' ? JSON.parse(rule.params) : rule.params || {};
-  const pct = params.discount_pct || 15;
+  const pct = Number(params.discount_pct ?? 15);
+  const productIds = params.product_ids ?? [];
+  if (!Array.isArray(productIds) || productIds.some((id) => !Number.isInteger(id) || id < 1))
+    throw new Error('Invalid product selection in promotion rule');
+  if (!Number.isFinite(pct) || pct <= 0 || pct > 100)
+    throw new Error('Invalid discount percentage in promotion rule');
+  const productFilter = productIds.length ? `AND p.id IN (${productIds.map(() => '?').join(',')})` : '';
   if (rule.trigger_type === 'near_expiry') {
     const [rows] = await pool.query(
       `SELECT p.name, p.sell_price, MIN(b.expiry_date) expiry FROM stock_batches b JOIN products p ON p.id=b.product_id
        WHERE b.quantity_remaining>0 AND b.expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY)
-       GROUP BY p.id LIMIT 20`, [params.days_to_expiry || 60]);
+       ${productFilter} GROUP BY p.id LIMIT 20`, [params.days_to_expiry || 60, ...productIds]);
     if (!rows.length) return null;
     return { subject: `${pct}% off selected safety stock – limited availability`,
       html: `<p>Hello,</p><p>Take ${pct}% off these items while stock lasts:</p>${list(rows, (r) => `${esc(r.name)} (was ${esc(r.sell_price)})`)}<p>Contact us to order.</p>` };
@@ -21,7 +27,7 @@ async function buildContent(rule) {
     const [rows] = await pool.query(
       `SELECT p.name, p.sell_price FROM products p JOIN stock_batches b ON b.product_id=p.id AND b.quantity_remaining>0
        WHERE NOT EXISTS (SELECT 1 FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE si.product_id=p.id AND s.created_at>=DATE_SUB(NOW(),INTERVAL 90 DAY))
-       GROUP BY p.id LIMIT 20`);
+       ${productFilter} GROUP BY p.id LIMIT 20`, productIds);
     if (!rows.length) return null;
     return { subject: `Special offer: ${pct}% off`, html: `<p>Hello,</p><p>Special ${pct}% pricing on:</p>${list(rows, (r) => `${esc(r.name)} (${esc(r.sell_price)})`)}` };
   }

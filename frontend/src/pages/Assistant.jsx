@@ -7,9 +7,15 @@ export default function Assistant() {
   const ask = async (text) => {
     const question = (text ?? q).trim(); if (!question) return;
     setBusy(true); setQ('');
-    try { const r = await api('/assistant/ask', { method: 'POST', body: { question } }); setLog([{ question, ...r }, ...log]); }
-    catch (e) { setLog([{ question, answer: 'Error: ' + e.message }, ...log]); }
-    setBusy(false);
+    try {
+      const r = await api('/assistant/ask', { method: 'POST', body: { question } });
+      setLog((old) => [{ question, ...r }, ...old]);
+    } catch (e) {
+      const message = e.message === 'LLM_API_KEY is not configured'
+        ? 'AI is not configured. Add LLM_API_KEY to backend/.env, then restart the backend.'
+        : `Error: ${e.message}`;
+      setLog((old) => [{ question, answer: message }, ...old]);
+    } finally { setBusy(false); }
   };
   return (<div className="card"><h2>AI business assistant</h2>
     <p className="muted">Answers come only from verified database figures. If the data isn't there, it says so.</p>

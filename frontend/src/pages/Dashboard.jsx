@@ -68,6 +68,10 @@ export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [paymentMessage, setPaymentMessage] = useState('');
+  const [payingId, setPayingId] = useState(null);
+  const [paymentMethods, setPaymentMethods] = useState({});
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -79,7 +83,21 @@ export default function Dashboard() {
       .catch((e) => { if (active) setErr(e.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [month]);
+  }, [month, refreshKey]);
+
+  const markAsPaid = async (invoice) => {
+    setErr(''); setPaymentMessage(''); setPayingId(invoice.id);
+    try {
+      const paymentMethod = paymentMethods[invoice.id] || 'cash';
+      await api(`/sales/${invoice.id}/mark-paid`, { method: 'POST', body: { payment_method: paymentMethod } });
+      setPaymentMessage(`${invoice.invoice_no} marked as paid.`);
+      setRefreshKey((key) => key + 1);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setPayingId(null);
+    }
+  };
 
   const csv = async () => {
     setErr('');
@@ -107,6 +125,7 @@ export default function Dashboard() {
         <label>Reporting month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
       </div>
       {err && <div className="err" role="alert">{err}</div>}
+      {paymentMessage && <div className="okmsg" role="status">{paymentMessage}</div>}
       {loading && <p className="muted">Loading dashboard…</p>}
       {!loading && data && (
         <>
@@ -150,13 +169,23 @@ export default function Dashboard() {
             <h2>Unpaid invoices — {label}</h2>
             {data.unpaid.invoices.length ? (
               <div className="table-scroll">
-                <table><thead><tr><th>Invoice</th><th>Customer</th><th>Issued</th><th>Due</th><th>Status</th><th>Outstanding</th></tr></thead><tbody>
+                <table><thead><tr><th>Invoice</th><th>Customer</th><th>Issued</th><th>Due</th><th>Status</th><th>Outstanding</th><th>Record payment</th></tr></thead><tbody>
                   {data.unpaid.invoices.map((invoice) => (
-                    <tr key={invoice.invoice_no}>
+                    <tr key={invoice.id}>
                       <td>{invoice.invoice_no}</td><td>{invoice.company_name || 'Walk-in'}</td>
                       <td>{dateLabel(invoice.created_at)}</td><td>{dateLabel(invoice.due_date)}</td>
                       <td><span className={`tag ${invoice.overdue ? 'red' : 'amber'}`}>{invoice.overdue ? 'Overdue' : 'Unpaid'}</span></td>
                       <td>{money(invoice.total)}</td>
+                      <td><div className="row settlement-controls">
+                        <select aria-label={`Payment method for ${invoice.invoice_no}`}
+                          value={paymentMethods[invoice.id] || 'cash'}
+                          onChange={(e) => setPaymentMethods((old) => ({ ...old, [invoice.id]: e.target.value }))}>
+                          <option value="cash">Cash</option><option value="card">Card</option>
+                        </select>
+                        <button className="btn sm" disabled={payingId === invoice.id} onClick={() => markAsPaid(invoice)}>
+                          {payingId === invoice.id ? 'Saving…' : 'Mark paid'}
+                        </button>
+                      </div></td>
                     </tr>
                   ))}
                 </tbody></table>

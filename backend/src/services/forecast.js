@@ -31,7 +31,7 @@ function backtest(series, horizon = 14, method = (s) => ses(s)) {
 async function computeForecasts({ days = 90 } = {}) {
   const pool = require('../db');
   const [products] = await pool.query(
-    `SELECT p.id,p.name,p.sku,p.reorder_level,COALESCE(s.lead_time_days,7) lead,
+    `SELECT p.id,p.name,p.sku,p.reorder_level,COALESCE(s.lead_time_days,7) AS lead_days,
             COALESCE((SELECT SUM(quantity_remaining) FROM stock_batches b WHERE b.product_id=p.id),0) stock
      FROM products p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.active=1`);
   const [rows] = await pool.query(
@@ -45,9 +45,9 @@ async function computeForecasts({ days = 90 } = {}) {
     const daily = ses(series);
     const stock = Number(p.stock);
     return {
-      product_id: p.id, name: p.name, sku: p.sku, stock, lead_days: p.lead,
-      avg_daily: +daily.toFixed(2), forecast_lead: +(daily * p.lead).toFixed(1),
-      suggested_reorder: reorderSuggestion({ daily, leadDays: p.lead, stock }), series,
+      product_id: p.id, name: p.name, sku: p.sku, stock, lead_days: p.lead_days,
+      avg_daily: +daily.toFixed(2), forecast_lead: +(daily * p.lead_days).toFixed(1),
+      suggested_reorder: reorderSuggestion({ daily, leadDays: p.lead_days, stock }), series,
     };
   });
 }

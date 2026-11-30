@@ -42,6 +42,8 @@ With no `SMTP_HOST`, emails are generated and logged but not delivered. With no 
 - Dashboard with selectable monthly sales charts, unpaid invoices and outstanding balances
 - Customers with recorded marketing consent and one-click unsubscribe
 - Invoice emails automatically; promotional emails by daily rules or AI draft, **sent only after manager approval and only to consented customers**
+- Automated near-expiry and slow-moving promotions can be configured by discount percentage and product selection
+- Dashboard supports recording unpaid invoices as paid by cash or card
 - Alerts: low stock, expiry risk, slow moving, review (discounts/adjustments)
 - Demand forecast (exponential smoothing), reorder suggestions, 14-day backtest (MAE, WAPE)
 - AI assistant answering only from fixed, read-only database queries (no LLM-written SQL)

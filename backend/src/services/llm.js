@@ -4,7 +4,7 @@ async function complete({ system, user, max_tokens = 800 }) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': process.env.LLM_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: process.env.LLM_MODEL || 'claude-sonnet-5-5', max_tokens, system, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model: process.env.LLM_MODEL || 'claude-sonnet-4-5-20250929', max_tokens, system, messages: [{ role: 'user', content: user }] }),
   });
   const d = await r.json();
   if (!r.ok) throw new Error(d.error?.message || 'LLM request failed');

@@ -29,7 +29,7 @@ router.get('/summary', async (req, res) => {
   const [top] = await pool.query(`SELECT p.name, SUM(si.quantity) qty, SUM(si.quantity*si.unit_price) revenue
     FROM sale_items si JOIN sales s ON s.id=si.sale_id JOIN products p ON p.id=si.product_id
     WHERE s.type='invoice' AND s.created_at>=? AND s.created_at<? GROUP BY p.id ORDER BY revenue DESC LIMIT 5`, [start, end]);
-  const [unpaidInvoices] = await pool.query(`SELECT s.invoice_no, s.created_at, s.due_date, s.total, c.company_name,
+  const [unpaidInvoices] = await pool.query(`SELECT s.id, s.invoice_no, s.created_at, s.due_date, s.total, c.company_name,
       CASE WHEN s.due_date IS NOT NULL AND s.due_date<CURDATE() THEN 1 ELSE 0 END overdue
     FROM sales s LEFT JOIN customers c ON c.id=s.customer_id
     WHERE s.type='invoice' AND s.payment_status='unpaid' AND s.created_at>=? AND s.created_at<?
@@ -46,7 +46,7 @@ router.get('/summary', async (req, res) => {
     unpaid: {
       count: +summary.unpaid_count, total: +summary.unpaid_total, partial_count: +summary.partial_count,
       invoices: unpaidInvoices.map((x) => ({
-        invoice_no: x.invoice_no, created_at: x.created_at, due_date: x.due_date,
+        id: x.id, invoice_no: x.invoice_no, created_at: x.created_at, due_date: x.due_date,
         total: +x.total, company_name: x.company_name, overdue: Boolean(x.overdue),
       })),
     },

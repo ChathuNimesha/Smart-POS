@@ -75,4 +75,38 @@ router.get('/', async (req, res) => {
   res.json(rows);
 });
 
+router.post('/:id/mark-paid', role('admin', 'manager', 'cashier'), async (req, res) => {
+  const saleId = Number(req.params.id);
+  const { payment_method: paymentMethod } = req.body;
+  if (!Number.isInteger(saleId) || saleId < 1)
+    return res.status(400).json({ error: 'Invalid invoice id' });
+  if (!['cash', 'card'].includes(paymentMethod))
+    return res.status(400).json({ error: 'Choose cash or card as the payment method' });
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[sale]] = await conn.query('SELECT id,type,payment_status FROM sales WHERE id=? FOR UPDATE', [saleId]);
+    if (!sale) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Invoice not found' });
+    }
+    if (sale.type !== 'invoice') {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Only invoices can be marked as paid' });
+    }
+    if (sale.payment_status === 'paid') {
+      await conn.rollback();
+      return res.status(409).json({ error: 'Invoice is already paid' });
+    }
+    await conn.query("UPDATE sales SET payment_status='paid', payment_method=? WHERE id=?", [paymentMethod, saleId]);
+    await conn.commit();
+    res.json({ ok: true, payment_status: 'paid', payment_method: paymentMethod });
+  } catch (e) {
+    await conn.rollback();
+    console.error(e);
+    res.status(500).json({ error: 'Could not mark invoice as paid' });
+  } finally { conn.release(); }
+});
+
 module.exports = router;

@@ -17,8 +17,37 @@ router.post('/rules', async (req, res) => {
 });
 
 router.put('/rules/:id', async (req, res) => {
-  await pool.query('UPDATE promotion_rules SET active=?, requires_approval=? WHERE id=?',
-    [req.body.active ? 1 : 0, req.body.requires_approval ? 1 : 0, req.params.id]);
+  const [[rule]] = await pool.query('SELECT * FROM promotion_rules WHERE id=?', [req.params.id]);
+  if (!rule) return res.status(404).json({ error: 'Rule not found' });
+
+  let params;
+  try { params = req.body.params === undefined ? (typeof rule.params === 'string' ? JSON.parse(rule.params) : rule.params || {}) : req.body.params; }
+  catch { return res.status(400).json({ error: 'Invalid rule parameters' }); }
+  if (!params || typeof params !== 'object' || Array.isArray(params))
+    return res.status(400).json({ error: 'Rule parameters must be an object' });
+
+  if (['near_expiry', 'slow_moving'].includes(rule.trigger_type)) {
+    const discountPct = params.discount_pct === undefined ? 15 : Number(params.discount_pct);
+    if (!Number.isFinite(discountPct) || discountPct <= 0 || discountPct > 100)
+      return res.status(400).json({ error: 'Discount percentage must be greater than 0 and no more than 100' });
+    const productIds = params.product_ids === undefined ? [] : params.product_ids;
+    if (!Array.isArray(productIds) || productIds.some((id) => !Number.isInteger(id) || id < 1) || productIds.length > 200)
+      return res.status(400).json({ error: 'Select valid products for the promotion' });
+    const selectedIds = [...new Set(productIds)];
+    if (selectedIds.length) {
+      const placeholders = selectedIds.map(() => '?').join(',');
+      const [products] = await pool.query(`SELECT id FROM products WHERE active=1 AND id IN (${placeholders})`, selectedIds);
+      if (products.length !== selectedIds.length)
+        return res.status(400).json({ error: 'One or more selected products are unavailable' });
+    }
+    params = { ...params, discount_pct: discountPct, product_ids: selectedIds };
+  }
+
+  const active = typeof req.body.active === 'boolean' ? req.body.active : Boolean(rule.active);
+  const requiresApproval = typeof req.body.requires_approval === 'boolean'
+    ? req.body.requires_approval : Boolean(rule.requires_approval);
+  await pool.query('UPDATE promotion_rules SET active=?, requires_approval=?, params=? WHERE id=?',
+    [active ? 1 : 0, requiresApproval ? 1 : 0, JSON.stringify(params), req.params.id]);
   res.json({ ok: true });
 });
 
