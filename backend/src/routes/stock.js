@@ -45,7 +45,10 @@ router.post('/grn', role('admin', 'manager', 'storekeeper'), async (req, res) =>
 // Manual adjustment with mandatory reason (raises a review alert)
 router.post('/adjust', role('admin', 'manager', 'storekeeper'), async (req, res) => {
   const { batch_id, change, reason } = req.body;
-  if (!batch_id || !change || !reason) return res.status(400).json({ error: 'batch_id, change, reason required' });
+  if (!Number.isInteger(batch_id) || batch_id < 1 ||
+      !Number.isInteger(change) || change === 0 ||
+      typeof reason !== 'string' || !reason.trim())
+    return res.status(400).json({ error: 'A valid batch, non-zero whole-number change and reason are required' });
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();

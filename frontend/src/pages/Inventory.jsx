@@ -3,16 +3,23 @@ import { api, money } from '../api';
 
 const blankP = { sku: '', name: '', category: '', cost_price: '', sell_price: '', reorder_level: 10, standard_cert: '', tracks_expiry: false };
 const blankG = { product_id: '', batch_no: '', quantity: '', expiry_date: '', inspection_due_date: '' };
+const blankA = { batch_id: '', change: '', reason: '' };
 
 export default function Inventory() {
   const [products, setProducts] = useState([]); const [batches, setBatches] = useState([]);
-  const [p, setP] = useState(blankP); const [g, setG] = useState(blankG); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
-  const load = () => { api('/products').then(setProducts).catch((e) => setErr(e.message)); api('/stock/batches').then(setBatches).catch(() => {}); };
+  const [p, setP] = useState(blankP); const [g, setG] = useState(blankG); const [a, setA] = useState(blankA);
+  const [err, setErr] = useState(''); const [ok, setOk] = useState('');
+  const load = () => { api('/products').then(setProducts).catch((e) => setErr(e.message)); api('/stock/batches').then(setBatches).catch((e) => setErr(e.message)); };
   useEffect(load, []);
   const run = async (fn) => { setErr(''); setOk(''); try { await fn(); load(); } catch (e) { setErr(e.message); } };
   const addProduct = () => run(async () => { await api('/products', { method: 'POST', body: p }); setP(blankP); setOk('Product added'); });
   const receive = () => run(async () => { await api('/stock/grn', { method: 'POST', body: { items: [{ ...g, quantity: +g.quantity }] } }); setG(blankG); setOk('Stock received (FEFO batch created)'); });
+  const adjust = () => run(async () => {
+    await api('/stock/adjust', { method: 'POST', body: { batch_id: +a.batch_id, change: +a.change, reason: a.reason } });
+    setA(blankA); setOk('Stock adjusted and recorded for review');
+  });
   const sp = (k) => (e) => setP({ ...p, [k]: e.target.value }); const sg = (k) => (e) => setG({ ...g, [k]: e.target.value });
+  const sa = (k) => (e) => setA({ ...a, [k]: e.target.value });
   return (<>
     {err && <div className="err">{err}</div>}{ok && <div className="okmsg">{ok}</div>}
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
@@ -30,6 +37,12 @@ export default function Inventory() {
         <label>Expiry date</label><input type="date" value={g.expiry_date} onChange={sg('expiry_date')} />
         <label>Inspection due</label><input type="date" value={g.inspection_due_date} onChange={sg('inspection_due_date')} />
         <button className="btn" onClick={receive}>Receive</button></div>
+      <div className="card"><h2>Adjust stock</h2>
+        <label>Batch</label><select value={a.batch_id} onChange={sa('batch_id')}><option value="">Select batch…</option>{batches.map((b) => <option key={b.id} value={b.id}>{b.sku} – {b.product_name} / {b.batch_no} ({b.quantity_remaining} available)</option>)}</select>
+        <label>Change in units (positive to add, negative to remove)</label><input type="number" step="1" value={a.change} onChange={sa('change')} />
+        <label>Reason</label><input value={a.reason} onChange={sa('reason')} />
+        <button className="btn" disabled={!a.batch_id || !a.change || !Number.isInteger(Number(a.change)) || Number(a.change) === 0 || !a.reason.trim()} onClick={adjust}>Save adjustment</button>
+      </div>
     </div>
     <div className="card"><h2>Products</h2><table><thead><tr><th>SKU</th><th>Name</th><th>Standard</th><th>Price</th><th>Stock</th><th>Reorder at</th></tr></thead><tbody>
       {products.map((x) => <tr key={x.id}><td>{x.sku}</td><td>{x.name}</td><td>{x.standard_cert}</td><td>{money(x.sell_price)}</td><td>{x.stock}</td><td>{x.reorder_level}</td></tr>)}</tbody></table></div>

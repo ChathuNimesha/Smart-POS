@@ -22,7 +22,7 @@ Customer: medium-scale safety equipment supplier (fire extinguishers, harnesses,
 - FR7 Batch-level stock with batch/serial number, expiry and inspection dates
 - FR8 FEFO deduction on sale
 - FR9 Purchase orders, supplier management, GRN (goods received note)
-- FR10 Stock movement log and adjustments with reason
+- FR10 Stock movement log and adjustments with reason (available in the Inventory screen)
 
 ### Customers and email (NEW)
 - FR11 Customer records: company, contact person, email, phone, address, credit terms
