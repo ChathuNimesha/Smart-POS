@@ -18,7 +18,7 @@ Customer: medium-scale safety equipment supplier (fire extinguishers, harnesses,
 - FR5 Print/PDF invoice and receipt
 
 ### Inventory
-- FR6 Products with SKU, category, unit, reorder level, lead time, certification/standard field
+- FR6 Products with system-generated item codes for new records, category, unit, reorder level, lead time, certification/standard field
 - FR7 Batch-level stock with batch/serial number, expiry and inspection dates
 - FR8 FEFO deduction on sale
 - FR9 Purchase orders, supplier management, GRN (goods received note)

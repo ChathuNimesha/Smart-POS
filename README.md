@@ -38,6 +38,7 @@ With no `SMTP_HOST`, emails are generated and logged but not delivered. With no 
 - Roles: admin, manager, cashier, storekeeper (JWT)
 - POS with batch-level FEFO deduction, credit sales, PDF invoices
 - Batch stock adjustments with mandatory reasons and review alerts
+- Sequential item codes for new products (`UN0001`, `UN0002`, ...)
 - Customers with recorded marketing consent and one-click unsubscribe
 - Invoice emails automatically; promotional emails by daily rules or AI draft, **sent only after manager approval and only to consented customers**
 - Alerts: low stock, expiry risk, slow moving, review (discounts/adjustments)
