@@ -76,7 +76,17 @@ router.get('/', asyncHandler(async (req, res) => {
      ORDER BY a.created_at DESC, a.id DESC LIMIT 200`,
     params
   );
-  res.json({ note: 'Alerts support human decisions; they are not proof of wrongdoing.', alerts: rows });
+  const [counts] = await pool.query(
+    `SELECT type, COUNT(*) AS cnt FROM alerts WHERE status='open' GROUP BY type`
+  );
+  const summary = { low_stock: 0, expiry_risk: 0, inspection_due: 0, slow_moving: 0, review: 0 };
+  counts.forEach((c) => { summary[c.type] = Number(c.cnt); });
+
+  res.json({
+    note: 'Alerts support human decisions; they are not proof of wrongdoing.',
+    alerts: rows,
+    summary,
+  });
 }));
 
 router.post('/refresh', role('admin', 'manager'), asyncHandler(async (req, res) => {

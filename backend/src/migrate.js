@@ -67,6 +67,17 @@ async function ensureSchema() {
       `ALTER TABLE alerts MODIFY COLUMN type ENUM('low_stock','expiry_risk','slow_moving','review','inspection_due') NOT NULL`
     );
   }
+
+  // Seed default nice promotional email templates if none exist yet
+  const [[{ tplCount }]] = await pool.query('SELECT COUNT(*) AS tplCount FROM email_templates');
+  if (tplCount === 0) {
+    await pool.query(
+      `INSERT INTO email_templates (name, type, subject, body_html) VALUES
+       ('Near-Expiry Clearance Offer', 'promotional', 'Limited-Time Savings on Certified Safety Stock', '<p>Dear Safety Partner,</p><p>We are offering priority B2B discounts on selected certified safety equipment ready for immediate dispatch.</p><ul><li><b>EN-Certified PPE & Fire Protection</b> — batch traceable</li><li>Fast dispatch & credit terms for approved accounts</li></ul><p>Reply to lock in your stock or request an official quotation.</p>'),
+       ('Quarterly Safety Compliance Checkup', 'promotional', 'Time for Your Quarterly Safety Equipment Audit?', '<p>Dear Safety Partner,</p><p>Ensure your site remains compliant by checking expiry and inspection dates on fire extinguishers, harnesses, respirators, and first-aid stations.</p><p>Contact our team for replacement batches or bulk restock pricing.</p>'),
+       ('New Certified Product Arrival', 'promotional', 'New Certified Safety Equipment Now In Stock', '<p>Dear Safety Partner,</p><p>We have received fresh certified safety stock with full batch traceability.</p><p>Get in touch with your account manager for product datasheets and trade pricing.</p>')`
+    );
+  }
 }
 
 module.exports = { ensureSchema };

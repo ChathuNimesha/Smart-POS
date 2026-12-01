@@ -14,6 +14,7 @@ export default function POS({ user }) {
   const [customers, setCustomers] = useState([]);
   const [sales, setSales] = useState([]);
   const [filterType, setFilterType] = useState('all');
+  const [nextDocNo, setNextDocNo] = useState('');
 
   const [cart, setCart] = useState([]);
   const [docType, setDocType] = useState('invoice');
@@ -31,9 +32,13 @@ export default function POS({ user }) {
   const [convertPay, setConvertPay] = useState({});
 
   const loadCustomers = () => api('/customers').then(setCustomers).catch(() => {});
-  const loadSales = () => api(`/sales${filterType === 'all' ? '' : `?type=${filterType}`}`).then(setSales).catch((e) => setErr(e.message));
+  const loadNextNo = (t = docType) =>
+    api(`/sales/next-number?type=${t}`).then((r) => setNextDocNo(r.code)).catch(() => {});
+  const loadSales = () =>
+    api(`/sales${filterType === 'all' ? '' : `?type=${filterType}`}`).then(setSales).catch((e) => setErr(e.message));
 
   useEffect(() => { loadCustomers(); }, []);
+  useEffect(() => { loadNextNo(docType); }, [docType, msg]);
   useEffect(() => {
     const t = setTimeout(() => api('/products?q=' + encodeURIComponent(q)).then(setProducts).catch(() => {}), 150);
     return () => clearTimeout(t);
@@ -142,7 +147,7 @@ export default function POS({ user }) {
     setErr('');
     try {
       await api(`/sales/${saleId}/send-email`, { method: 'POST', body: { kind: 'document' } });
-      alert('Email sent / queued.');
+      alert('Email sent / logged.');
     } catch (e) {
       setErr(e.message);
     }
@@ -208,13 +213,22 @@ export default function POS({ user }) {
           </div>
 
           <div className="card">
-            <div className="row" style={{ marginBottom: 10 }}>
-              <h2 style={{ flex: 1, margin: 0 }}>{docType === 'quotation' ? 'New Quotation' : 'New Sale'}</h2>
+            <div className="row" style={{ marginBottom: 6 }}>
+              <div style={{ flex: 1 }}>
+                <h2 style={{ margin: 0 }}>{docType === 'quotation' ? 'New Quotation' : 'New Invoice'}</h2>
+                {nextDocNo && <span className="muted">Next No: <b>{nextDocNo}</b></span>}
+              </div>
               <select style={{ width: 'auto' }} value={docType} onChange={(e) => setDocType(e.target.value)}>
-                <option value="invoice">Invoice</option>
-                <option value="quotation">Quotation</option>
+                <option value="invoice">Invoice (UNIN_)</option>
+                <option value="quotation">Quotation (UNQU_)</option>
               </select>
             </div>
+
+            {docType === 'quotation' && (
+              <div className="tag blue" style={{ display: 'block', marginBottom: 10, padding: '6px 10px' }}>
+                Quotation mode saves a formal price quote without deducting stock. Convert it to an invoice once the customer confirms.
+              </div>
+            )}
 
             {cart.map((i) => (
               <div className="row" key={i.id} style={{ marginBottom: 6 }}>
@@ -303,7 +317,7 @@ export default function POS({ user }) {
             <table>
               <thead>
                 <tr>
-                  <th>Document</th><th>Type</th><th>Customer</th><th>Date</th><th>Status</th>
+                  <th>Document No</th><th>Type</th><th>Customer</th><th>Date</th><th>Status</th>
                   <th className="num">Total</th><th className="num">Balance</th><th>Actions</th>
                 </tr>
               </thead>
@@ -316,7 +330,7 @@ export default function POS({ user }) {
                     <td>{String(s.created_at).slice(0, 10)}</td>
                     <td>
                       {s.type === 'quotation' ? (
-                        <span className="tag amber">pending</span>
+                        <span className="tag amber">awaiting approval</span>
                       ) : (
                         <span className={`tag ${s.payment_status === 'paid' ? 'green' : s.payment_status === 'partial' ? 'blue' : 'amber'}`}>
                           {s.payment_status} ({s.payment_method})
@@ -342,7 +356,7 @@ export default function POS({ user }) {
                               <option value="card">Card</option>
                               <option value="credit">Credit</option>
                             </select>
-                            <button className="btn sm" disabled={busy} onClick={() => convertQuotation(s)}>Convert</button>
+                            <button className="btn sm" disabled={busy} onClick={() => convertQuotation(s)}>Convert to Invoice</button>
                           </>
                         )}
                       </div>

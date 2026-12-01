@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { auth, role } = require('../middleware/auth');
+const { resolveExpiryDate } = require('../services/salesCalc');
 const { asyncHandler, parseId } = require('../utils/http');
 
 router.use(auth);
@@ -27,6 +28,67 @@ router.get('/batches', asyncHandler(async (req, res) => {
   res.json(rows);
 }));
 
+// Item-wise Stock Availability & Movement Search Engine
+router.get('/item-lookup', asyncHandler(async (req, res) => {
+  const qRaw = String(req.query.q || '').trim();
+  const q = `%${qRaw}%`;
+  const [products] = await pool.query(
+    `SELECT p.id, p.sku, p.name, p.category, p.unit, p.cost_price, p.sell_price, p.reorder_level, p.standard_cert,
+            s.name AS supplier_name,
+            COALESCE(SUM(CASE WHEN b.expiry_date IS NULL OR b.expiry_date >= CURDATE() THEN b.quantity_remaining ELSE 0 END), 0) AS sellable_stock,
+            COALESCE(SUM(CASE WHEN b.expiry_date IS NOT NULL AND b.expiry_date < CURDATE() THEN b.quantity_remaining ELSE 0 END), 0) AS expired_stock,
+            COALESCE((
+              SELECT SUM(poi.quantity)
+              FROM purchase_order_items poi JOIN purchase_orders po ON po.id = poi.purchase_order_id
+              WHERE poi.product_id = p.id AND po.status IN ('draft','sent')
+            ), 0) AS on_order_qty
+     FROM products p
+     LEFT JOIN suppliers s ON s.id = p.supplier_id
+     LEFT JOIN stock_batches b ON b.product_id = p.id
+     WHERE p.active = 1
+       AND (p.sku LIKE ? OR p.name LIKE ? OR COALESCE(p.category,'') LIKE ? OR COALESCE(p.standard_cert,'') LIKE ?
+            OR EXISTS (SELECT 1 FROM stock_batches sb WHERE sb.product_id=p.id AND (sb.batch_no LIKE ? OR COALESCE(sb.serial_no,'') LIKE ?)))
+     GROUP BY p.id
+     ORDER BY p.name
+     LIMIT 30`,
+    [q, q, q, q, q, q]
+  );
+
+  let selected = null;
+  const targetId = req.query.product_id ? parseId(req.query.product_id, 'product id') : products[0]?.id;
+  if (targetId) {
+    const [[prod]] = await pool.query(
+      `SELECT p.*, s.name AS supplier_name
+       FROM products p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?`,
+      [targetId]
+    );
+    if (prod) {
+      const [batches] = await pool.query(
+        `SELECT b.*,
+                CASE WHEN b.expiry_date IS NOT NULL AND b.expiry_date < CURDATE() THEN 1 ELSE 0 END AS is_expired,
+                DATEDIFF(b.expiry_date, CURDATE()) AS days_to_expiry
+         FROM stock_batches b
+         WHERE b.product_id=?
+         ORDER BY b.quantity_remaining > 0 DESC, b.expiry_date IS NULL, b.expiry_date, b.received_at DESC`,
+        [targetId]
+      );
+      const [movements] = await pool.query(
+        `SELECT sm.*, b.batch_no, u.name AS user_name
+         FROM stock_movements sm
+         LEFT JOIN stock_batches b ON b.id = sm.batch_id
+         LEFT JOIN users u ON u.id = sm.user_id
+         WHERE sm.product_id=?
+         ORDER BY sm.created_at DESC, sm.id DESC
+         LIMIT 100`,
+        [targetId]
+      );
+      selected = { product: prod, batches, movements };
+    }
+  }
+
+  res.json({ matches: products, selected });
+}));
+
 // Stock movement audit log (FR10)
 router.get('/movements', role('admin', 'manager', 'storekeeper'), asyncHandler(async (req, res) => {
   const params = [];
@@ -38,6 +100,11 @@ router.get('/movements', role('admin', 'manager', 'storekeeper'), asyncHandler(a
   if (req.query.type) {
     filters.push('sm.type = ?');
     params.push(req.query.type);
+  }
+  if (req.query.q) {
+    const q = `%${req.query.q}%`;
+    filters.push('(p.sku LIKE ? OR p.name LIKE ? OR COALESCE(b.batch_no,"") LIKE ? OR COALESCE(sm.reason,"") LIKE ?)');
+    params.push(q, q, q, q);
   }
   const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
   const [rows] = await pool.query(
@@ -54,7 +121,7 @@ router.get('/movements', role('admin', 'manager', 'storekeeper'), asyncHandler(a
   res.json(rows);
 }));
 
-// Receive goods (GRN): body { purchase_order_id?, items:[{product_id,batch_no,quantity,expiry_date?,inspection_due_date?,serial_no?}] }
+// Receive goods (GRN): requires expiry_date OR shelf_life_value + shelf_life_unit
 router.post('/grn', role('admin', 'manager', 'storekeeper'), asyncHandler(async (req, res) => {
   const { purchase_order_id, items } = req.body;
   if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'items required' });
@@ -78,10 +145,18 @@ router.post('/grn', role('admin', 'manager', 'storekeeper'), asyncHandler(async 
       if (!i.product_id || !i.batch_no || !Number.isInteger(qty) || qty <= 0) {
         throw new Error('Each item needs product_id, batch_no and a positive whole-number quantity');
       }
+      const computedExpiry = resolveExpiryDate({
+        expiry_date: i.expiry_date,
+        shelf_life_value: i.shelf_life_value,
+        shelf_life_unit: i.shelf_life_unit,
+      });
+      if (!computedExpiry) {
+        throw new Error('Expiry date or shelf-life time period (days, months, or years) is required for GRN');
+      }
       const [b] = await conn.query(
         `INSERT INTO stock_batches (product_id,grn_id,batch_no,serial_no,quantity_received,quantity_remaining,expiry_date,inspection_due_date)
          VALUES (?,?,?,?,?,?,?,?)`,
-        [i.product_id, g.insertId, String(i.batch_no).trim(), i.serial_no || null, qty, qty, i.expiry_date || null, i.inspection_due_date || null]
+        [i.product_id, g.insertId, String(i.batch_no).trim(), i.serial_no || null, qty, qty, computedExpiry, i.inspection_due_date || null]
       );
       await conn.query(
         `INSERT INTO stock_movements (product_id,batch_id,type,quantity,reason,user_id) VALUES (?,?,'grn',?,?,?)`,

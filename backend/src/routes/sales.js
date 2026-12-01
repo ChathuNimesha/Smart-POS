@@ -1,19 +1,41 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { auth, role } = require('../middleware/auth');
-const { sendEmail } = require('../services/email');
+const { sendEmail, buildDocumentEmail } = require('../services/email');
 const { allocateFefo } = require('../services/fefo');
 const {
   mergeSaleItems,
   computeTotals,
   computeDueDate,
   checkCreditLimit,
-  generateDocumentNo,
+  formatDocumentNo,
 } = require('../services/salesCalc');
 const { asyncHandler, parseId } = require('../utils/http');
 
 router.use(auth);
 const DISCOUNT_REVIEW_PCT = 10;
+const DOC_NO_LOCK = 'smart_pos_doc_no_sequence';
+
+async function getNextDocumentNo(conn, type = 'invoice') {
+  const prefix = type === 'quotation' ? 'UNQU_' : 'UNIN_';
+  const regex = type === 'quotation' ? '^UNQU_[0-9]+$' : '^UNIN_[0-9]+$';
+  const [[row]] = await conn.query(
+    `SELECT MAX(CAST(SUBSTRING(invoice_no, 6) AS UNSIGNED)) AS last_number
+     FROM sales WHERE invoice_no REGEXP ?`,
+    [regex]
+  );
+  return formatDocumentNo(type, row.last_number || 0);
+}
+
+async function withDocLock(conn, fn) {
+  const [[lock]] = await conn.query('SELECT GET_LOCK(?, 10) AS acquired', [DOC_NO_LOCK]);
+  if (lock.acquired !== 1) throw new Error('Invoice numbering is busy; please retry');
+  try {
+    return await fn();
+  } finally {
+    await conn.query('SELECT RELEASE_LOCK(?)', [DOC_NO_LOCK]).catch(() => {});
+  }
+}
 
 async function allocateStockForSale(conn, mergedItems) {
   const lines = [];
@@ -42,7 +64,7 @@ async function allocateStockForSale(conn, mergedItems) {
 async function validateCustomerForCredit(conn, customerId, paymentMethod, explicitDueDate, newTotal) {
   if (!customerId) {
     if (paymentMethod === 'credit') throw new Error('Customer is required for credit sales');
-    return { dueDate: explicitDueDate || null };
+    return { dueDate: explicitDueDate || null, customer: null };
   }
   const [[cust]] = await conn.query('SELECT * FROM customers WHERE id=?', [customerId]);
   if (!cust) throw new Error('Customer not found');
@@ -69,8 +91,13 @@ async function validateCustomerForCredit(conn, customerId, paymentMethod, explic
   };
 }
 
+// Preview next invoice/quotation number
+router.get('/next-number', asyncHandler(async (req, res) => {
+  const type = req.query.type === 'quotation' ? 'quotation' : 'invoice';
+  res.json({ code: await getNextDocumentNo(pool, type) });
+}));
+
 // Create invoice or quotation
-// Body: { customer_id?, type? ('invoice'|'quotation'), payment_method, due_date?, discount?, discount_pct?, discount_reason?, notes?, items:[{product_id,quantity}] }
 router.post('/', role('admin', 'manager', 'cashier'), asyncHandler(async (req, res) => {
   const {
     customer_id,
@@ -90,102 +117,121 @@ router.post('/', role('admin', 'manager', 'cashier'), asyncHandler(async (req, r
 
   const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
-    let lines = [];
-    let subtotal = 0;
+    const result = await withDocLock(conn, async () => {
+      await conn.beginTransaction();
+      let lines = [];
+      let subtotal = 0;
 
-    if (type === 'invoice') {
-      ({ lines, subtotal } = await allocateStockForSale(conn, mergedItems));
-    } else {
-      for (const it of mergedItems) {
-        const [[p]] = await conn.query('SELECT * FROM products WHERE id=? AND active=1', [it.product_id]);
-        if (!p) throw new Error(`Product ${it.product_id} not found or inactive`);
-        lines.push({ product_id: p.id, batch_id: null, quantity: it.quantity, unit_price: p.sell_price });
-        subtotal += it.quantity * Number(p.sell_price);
-      }
-      subtotal = +subtotal.toFixed(2);
-    }
-
-    const { discount, total, discountRatePct } = computeTotals({
-      subtotal,
-      discount: req.body.discount,
-      discountPct: req.body.discount_pct,
-      discountReason: req.body.discount_reason,
-    });
-
-    const custId = customer_id ? parseId(customer_id, 'customer') : null;
-    const { dueDate } = type === 'invoice'
-      ? await validateCustomerForCredit(conn, custId, payment_method, due_date, total)
-      : { dueDate: due_date || null };
-
-    const docNo = generateDocumentNo(type === 'quotation' ? 'QUO' : 'INV');
-    const status = type === 'quotation' ? 'unpaid' : (payment_method === 'credit' ? 'unpaid' : 'paid');
-    const paidAmount = type === 'invoice' && payment_method !== 'credit' ? total : 0;
-
-    const [s] = await conn.query(
-      `INSERT INTO sales (invoice_no,customer_id,type,payment_method,payment_status,subtotal,discount,discount_reason,notes,total,paid_amount,due_date,created_by)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [
-        docNo,
-        custId,
-        type,
-        payment_method,
-        status,
-        subtotal,
-        discount,
-        req.body.discount_reason || null,
-        notes ? String(notes).slice(0, 255) : null,
-        total,
-        paidAmount,
-        dueDate,
-        req.user.id,
-      ]
-    );
-
-    for (const l of lines) {
-      await conn.query(
-        'INSERT INTO sale_items (sale_id,product_id,batch_id,quantity,unit_price) VALUES (?,?,?,?,?)',
-        [s.insertId, l.product_id, l.batch_id, l.quantity, l.unit_price]
-      );
       if (type === 'invoice') {
-        await conn.query('UPDATE stock_batches SET quantity_remaining=quantity_remaining-? WHERE id=?', [l.quantity, l.batch_id]);
+        ({ lines, subtotal } = await allocateStockForSale(conn, mergedItems));
+      } else {
+        for (const it of mergedItems) {
+          const [[p]] = await conn.query('SELECT * FROM products WHERE id=? AND active=1', [it.product_id]);
+          if (!p) throw new Error(`Product ${it.product_id} not found or inactive`);
+          lines.push({ product_id: p.id, batch_id: null, quantity: it.quantity, unit_price: p.sell_price });
+          subtotal += it.quantity * Number(p.sell_price);
+        }
+        subtotal = +subtotal.toFixed(2);
+      }
+
+      const { discount, total, discountRatePct } = computeTotals({
+        subtotal,
+        discount: req.body.discount,
+        discountPct: req.body.discount_pct,
+        discountReason: req.body.discount_reason,
+      });
+
+      const custId = customer_id ? parseId(customer_id, 'customer') : null;
+      const { dueDate, customer } = type === 'invoice'
+        ? await validateCustomerForCredit(conn, custId, payment_method, due_date, total)
+        : {
+            dueDate: due_date || null,
+            customer: custId ? (await conn.query('SELECT * FROM customers WHERE id=?', [custId]))[0][0] : null,
+          };
+
+      const docNo = await getNextDocumentNo(conn, type);
+      const status = type === 'quotation' ? 'unpaid' : (payment_method === 'credit' ? 'unpaid' : 'paid');
+      const paidAmount = type === 'invoice' && payment_method !== 'credit' ? total : 0;
+
+      const [s] = await conn.query(
+        `INSERT INTO sales (invoice_no,customer_id,type,payment_method,payment_status,subtotal,discount,discount_reason,notes,total,paid_amount,due_date,created_by)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          docNo,
+          custId,
+          type,
+          payment_method,
+          status,
+          subtotal,
+          discount,
+          req.body.discount_reason || null,
+          notes ? String(notes).slice(0, 255) : null,
+          total,
+          paidAmount,
+          dueDate,
+          req.user.id,
+        ]
+      );
+
+      for (const l of lines) {
         await conn.query(
-          `INSERT INTO stock_movements (product_id,batch_id,type,quantity,reason,user_id) VALUES (?,?,'sale',?,?,?)`,
-          [l.product_id, l.batch_id, -l.quantity, docNo, req.user.id]
+          'INSERT INTO sale_items (sale_id,product_id,batch_id,quantity,unit_price) VALUES (?,?,?,?,?)',
+          [s.insertId, l.product_id, l.batch_id, l.quantity, l.unit_price]
+        );
+        if (type === 'invoice') {
+          await conn.query('UPDATE stock_batches SET quantity_remaining=quantity_remaining-? WHERE id=?', [l.quantity, l.batch_id]);
+          await conn.query(
+            `INSERT INTO stock_movements (product_id,batch_id,type,quantity,reason,user_id) VALUES (?,?,'sale',?,?,?)`,
+            [l.product_id, l.batch_id, -l.quantity, docNo, req.user.id]
+          );
+        }
+      }
+
+      if (type === 'invoice' && paidAmount > 0) {
+        await conn.query(
+          'INSERT INTO payments (sale_id, amount, method, received_by) VALUES (?,?,?,?)',
+          [s.insertId, paidAmount, payment_method, req.user.id]
         );
       }
-    }
 
-    if (type === 'invoice' && paidAmount > 0) {
-      await conn.query(
-        'INSERT INTO payments (sale_id, amount, method, received_by) VALUES (?,?,?,?)',
-        [s.insertId, paidAmount, payment_method, req.user.id]
-      );
-    }
+      if (type === 'invoice' && discountRatePct > DISCOUNT_REVIEW_PCT) {
+        await conn.query(
+          `INSERT INTO alerts (type,message) VALUES ('review',?)`,
+          [`Large discount (${discount.toFixed(2)}, ${discountRatePct.toFixed(1)}%) on ${docNo}: ${req.body.discount_reason}`]
+        );
+      }
 
-    if (type === 'invoice' && discountRatePct > DISCOUNT_REVIEW_PCT) {
-      await conn.query(
-        `INSERT INTO alerts (type,message) VALUES ('review',?)`,
-        [`Large discount (${discount.toFixed(2)}, ${discountRatePct.toFixed(1)}%) on ${docNo}: ${req.body.discount_reason}`]
-      );
-    }
+      await conn.commit();
+      return { sale_id: s.insertId, invoice_no: docNo, type, total, paidAmount, dueDate, custId, customerName: customer?.company_name, allocations: lines };
+    });
 
-    await conn.commit();
-    res.status(201).json({ sale_id: s.insertId, invoice_no: docNo, type, total, allocations: lines });
+    res.status(201).json({
+      sale_id: result.sale_id,
+      invoice_no: result.invoice_no,
+      type: result.type,
+      total: result.total,
+      allocations: result.allocations,
+    });
 
-    // Transactional email after commit; failure never undoes the sale
-    if (custId) {
+    if (result.custId) {
       const label = type === 'quotation' ? 'Quotation' : 'Invoice';
       sendEmail({
-        customerId: custId,
+        customerId: result.custId,
         type: 'transactional',
-        saleId: s.insertId,
-        subject: `${label} ${docNo}`,
-        html: `<p>Thank you for your business.</p><p>${label} <b>${docNo}</b> — total <b>${total.toFixed(2)}</b>.</p>`,
+        saleId: result.sale_id,
+        subject: `${label} ${result.invoice_no}`,
+        html: buildDocumentEmail({
+          docNo: result.invoice_no,
+          type: result.type,
+          customerName: result.customerName,
+          total: result.total,
+          paidAmount: result.paidAmount,
+          dueDate: result.dueDate,
+        }),
       }).catch(() => {});
     }
   } catch (e) {
-    await conn.rollback();
+    await conn.rollback().catch(() => {});
     res.status(400).json({ error: e.message });
   } finally {
     conn.release();
@@ -243,7 +289,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
   res.json({ ...sale, items, payments });
 }));
 
-// Convert a quotation into a live invoice (allocating FEFO stock atomically)
+// Convert a quotation into a live UNIN_xxxx invoice (allocating FEFO stock atomically)
 router.post('/:id/convert', role('admin', 'manager', 'cashier'), asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'quotation id');
   const paymentMethod = req.body.payment_method || 'cash';
@@ -253,79 +299,91 @@ router.post('/:id/convert', role('admin', 'manager', 'cashier'), asyncHandler(as
 
   const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
-    const [[quote]] = await conn.query('SELECT * FROM sales WHERE id=? FOR UPDATE', [id]);
-    if (!quote) { await conn.rollback(); return res.status(404).json({ error: 'Quotation not found' }); }
-    if (quote.type !== 'quotation') { await conn.rollback(); return res.status(409).json({ error: 'Document is already an invoice' }); }
+    const result = await withDocLock(conn, async () => {
+      await conn.beginTransaction();
+      const [[quote]] = await conn.query('SELECT * FROM sales WHERE id=? FOR UPDATE', [id]);
+      if (!quote) throw new Error('Quotation not found');
+      if (quote.type !== 'quotation') throw new Error('Document is already an invoice');
 
-    const [quoteItems] = await conn.query('SELECT product_id, quantity FROM sale_items WHERE sale_id=?', [id]);
-    const mergedItems = mergeSaleItems(quoteItems);
-    const { lines, subtotal } = await allocateStockForSale(conn, mergedItems);
+      const [quoteItems] = await conn.query('SELECT product_id, quantity FROM sale_items WHERE sale_id=?', [id]);
+      const mergedItems = mergeSaleItems(quoteItems);
+      const { lines, subtotal } = await allocateStockForSale(conn, mergedItems);
 
-    const { discount, total, discountRatePct } = computeTotals({
-      subtotal,
-      discount: req.body.discount !== undefined ? req.body.discount : quote.discount,
-      discountReason: req.body.discount_reason !== undefined ? req.body.discount_reason : quote.discount_reason,
+      const { discount, total, discountRatePct } = computeTotals({
+        subtotal,
+        discount: req.body.discount !== undefined ? req.body.discount : quote.discount,
+        discountReason: req.body.discount_reason !== undefined ? req.body.discount_reason : quote.discount_reason,
+      });
+
+      const { dueDate, customer } = await validateCustomerForCredit(
+        conn,
+        quote.customer_id,
+        paymentMethod,
+        req.body.due_date || quote.due_date,
+        total
+      );
+
+      const invoiceNo = await getNextDocumentNo(conn, 'invoice');
+      const paymentStatus = paymentMethod === 'credit' ? 'unpaid' : 'paid';
+      const paidAmount = paymentMethod === 'credit' ? 0 : total;
+
+      await conn.query(
+        `UPDATE sales SET invoice_no=?, type='invoice', payment_method=?, payment_status=?, subtotal=?, discount=?, total=?, paid_amount=?, due_date=? WHERE id=?`,
+        [invoiceNo, paymentMethod, paymentStatus, subtotal, discount, total, paidAmount, dueDate, id]
+      );
+      await conn.query('DELETE FROM sale_items WHERE sale_id=?', [id]);
+
+      for (const l of lines) {
+        await conn.query(
+          'INSERT INTO sale_items (sale_id,product_id,batch_id,quantity,unit_price) VALUES (?,?,?,?,?)',
+          [id, l.product_id, l.batch_id, l.quantity, l.unit_price]
+        );
+        await conn.query('UPDATE stock_batches SET quantity_remaining=quantity_remaining-? WHERE id=?', [l.quantity, l.batch_id]);
+        await conn.query(
+          `INSERT INTO stock_movements (product_id,batch_id,type,quantity,reason,user_id) VALUES (?,?,'sale',?,?,?)`,
+          [l.product_id, l.batch_id, -l.quantity, invoiceNo, req.user.id]
+        );
+      }
+
+      if (paidAmount > 0) {
+        await conn.query(
+          'INSERT INTO payments (sale_id, amount, method, received_by) VALUES (?,?,?,?)',
+          [id, paidAmount, paymentMethod, req.user.id]
+        );
+      }
+      if (discountRatePct > DISCOUNT_REVIEW_PCT) {
+        await conn.query(
+          `INSERT INTO alerts (type,message) VALUES ('review',?)`,
+          [`Large discount (${discount.toFixed(2)}) on converted ${invoiceNo}: ${quote.discount_reason || req.body.discount_reason}`]
+        );
+      }
+
+      await conn.commit();
+      return { invoiceNo, total, paymentStatus, paidAmount, dueDate, customerId: quote.customer_id, customerName: customer?.company_name };
     });
 
-    const { dueDate } = await validateCustomerForCredit(
-      conn,
-      quote.customer_id,
-      paymentMethod,
-      req.body.due_date || quote.due_date,
-      total
-    );
+    res.json({ sale_id: id, invoice_no: result.invoiceNo, total: result.total, payment_status: result.paymentStatus });
 
-    const invoiceNo = generateDocumentNo('INV');
-    const paymentStatus = paymentMethod === 'credit' ? 'unpaid' : 'paid';
-    const paidAmount = paymentMethod === 'credit' ? 0 : total;
-
-    await conn.query(
-      `UPDATE sales SET invoice_no=?, type='invoice', payment_method=?, payment_status=?, subtotal=?, discount=?, total=?, paid_amount=?, due_date=? WHERE id=?`,
-      [invoiceNo, paymentMethod, paymentStatus, subtotal, discount, total, paidAmount, dueDate, id]
-    );
-    await conn.query('DELETE FROM sale_items WHERE sale_id=?', [id]);
-
-    for (const l of lines) {
-      await conn.query(
-        'INSERT INTO sale_items (sale_id,product_id,batch_id,quantity,unit_price) VALUES (?,?,?,?,?)',
-        [id, l.product_id, l.batch_id, l.quantity, l.unit_price]
-      );
-      await conn.query('UPDATE stock_batches SET quantity_remaining=quantity_remaining-? WHERE id=?', [l.quantity, l.batch_id]);
-      await conn.query(
-        `INSERT INTO stock_movements (product_id,batch_id,type,quantity,reason,user_id) VALUES (?,?,'sale',?,?,?)`,
-        [l.product_id, l.batch_id, -l.quantity, invoiceNo, req.user.id]
-      );
-    }
-
-    if (paidAmount > 0) {
-      await conn.query(
-        'INSERT INTO payments (sale_id, amount, method, received_by) VALUES (?,?,?,?)',
-        [id, paidAmount, paymentMethod, req.user.id]
-      );
-    }
-    if (discountRatePct > DISCOUNT_REVIEW_PCT) {
-      await conn.query(
-        `INSERT INTO alerts (type,message) VALUES ('review',?)`,
-        [`Large discount (${discount.toFixed(2)}) on converted ${invoiceNo}: ${quote.discount_reason || req.body.discount_reason}`]
-      );
-    }
-
-    await conn.commit();
-    res.json({ sale_id: id, invoice_no: invoiceNo, total, payment_status: paymentStatus });
-
-    if (quote.customer_id) {
+    if (result.customerId) {
       sendEmail({
-        customerId: quote.customer_id,
+        customerId: result.customerId,
         type: 'transactional',
         saleId: id,
-        subject: `Invoice ${invoiceNo}`,
-        html: `<p>Your quotation has been converted to Invoice <b>${invoiceNo}</b> — total <b>${total.toFixed(2)}</b>.</p>`,
+        subject: `Invoice ${result.invoiceNo}`,
+        html: buildDocumentEmail({
+          docNo: result.invoiceNo,
+          type: 'invoice',
+          customerName: result.customerName,
+          total: result.total,
+          paidAmount: result.paidAmount,
+          dueDate: result.dueDate,
+        }),
       }).catch(() => {});
     }
   } catch (e) {
-    await conn.rollback();
-    res.status(400).json({ error: e.message });
+    await conn.rollback().catch(() => {});
+    const status = e.message === 'Quotation not found' ? 404 : e.message === 'Document is already an invoice' ? 409 : 400;
+    res.status(status).json({ error: e.message });
   } finally {
     conn.release();
   }
@@ -444,18 +502,22 @@ router.post('/:id/send-email', role('admin', 'manager', 'cashier'), asyncHandler
   if (!sale) return res.status(404).json({ error: 'Document not found' });
   if (!sale.customer_id) return res.status(400).json({ error: 'Walk-in sales have no customer email' });
 
-  const balance = Math.max(0, Number(sale.total) - Number(sale.paid_amount || 0));
-  const docLabel = sale.type === 'quotation' ? 'Quotation' : 'Invoice';
-  let subject = `${docLabel} ${sale.invoice_no}`;
-  let html = `<p>Dear ${sale.company_name || 'Customer'},</p><p>Please find your ${docLabel.toLowerCase()} <b>${sale.invoice_no}</b> for <b>${Number(sale.total).toFixed(2)}</b>.</p>`;
-
-  if (kind === 'reminder') {
-    if (sale.type !== 'invoice' || sale.payment_status === 'paid') {
-      return res.status(400).json({ error: 'Payment reminders apply only to unpaid or partial invoices' });
-    }
-    subject = `Payment reminder: Invoice ${sale.invoice_no}`;
-    html = `<p>Dear ${sale.company_name || 'Customer'},</p><p>This is a friendly reminder regarding Invoice <b>${sale.invoice_no}</b>.</p><p>Outstanding balance: <b>${balance.toFixed(2)}</b>${sale.due_date ? ` (due ${String(sale.due_date).slice(0, 10)})` : ''}.</p>`;
+  const isReminder = kind === 'reminder';
+  if (isReminder && (sale.type !== 'invoice' || sale.payment_status === 'paid')) {
+    return res.status(400).json({ error: 'Payment reminders apply only to unpaid or partial invoices' });
   }
+
+  const docLabel = sale.type === 'quotation' ? 'Quotation' : 'Invoice';
+  const subject = isReminder ? `Payment reminder: Invoice ${sale.invoice_no}` : `${docLabel} ${sale.invoice_no}`;
+  const html = buildDocumentEmail({
+    docNo: sale.invoice_no,
+    type: sale.type,
+    customerName: sale.company_name,
+    total: sale.total,
+    paidAmount: sale.paid_amount,
+    dueDate: sale.due_date,
+    isReminder,
+  });
 
   const result = await sendEmail({
     customerId: sale.customer_id,

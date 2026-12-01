@@ -172,11 +172,21 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   assert.strictEqual(po.status, 201);
   created.poIds.push(po.data.id);
 
+  // GRN without expiry or period must be rejected
+  const badGrn = await req('/stock/grn', {
+    method: 'POST',
+    body: {
+      items: [{ product_id: prod.data.id, batch_no: 'BAD-B0', quantity: 2 }],
+    },
+  });
+  assert.strictEqual(badGrn.status, 400);
+
+  // GRN using shelf-life time period (12 months)
   const grn = await req('/stock/grn', {
     method: 'POST',
     body: {
       purchase_order_id: po.data.id,
-      items: [{ product_id: prod.data.id, batch_no: 'INT-B1', quantity: 10, expiry_date: '2028-01-01' }],
+      items: [{ product_id: prod.data.id, batch_no: 'INT-B1', quantity: 10, shelf_life_value: 12, shelf_life_unit: 'months' }],
     },
   });
   assert.strictEqual(grn.status, 201);
@@ -185,6 +195,7 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   const batches = await req(`/stock/batches?product_id=${prod.data.id}`);
   assert.strictEqual(batches.status, 200);
   assert.strictEqual(batches.data.length, 1);
+  assert.ok(batches.data[0].expiry_date);
   created.batchIds.push(batches.data[0].id);
 
   // 4. Customer with credit limit
@@ -195,7 +206,7 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   assert.strictEqual(cust.status, 201);
   created.customerIds.push(cust.data.id);
 
-  // 5. Quotation -> Convert to Credit Invoice -> Partial & Full Payment
+  // 5. Quotation (UNQU_xxxx) -> Convert to Credit Invoice (UNIN_xxxx) -> Partial & Full Payment
   const quo = await req('/sales', {
     method: 'POST',
     body: {
@@ -206,6 +217,7 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   });
   assert.strictEqual(quo.status, 201);
   assert.strictEqual(quo.data.type, 'quotation');
+  assert.match(quo.data.invoice_no, /^UNQU_\d{4,}$/);
   created.saleIds.push(quo.data.sale_id);
 
   const conv = await req(`/sales/${quo.data.sale_id}/convert`, {
@@ -213,6 +225,7 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
     body: { payment_method: 'credit' },
   });
   assert.strictEqual(conv.status, 200);
+  assert.match(conv.data.invoice_no, /^UNIN_\d{4,}$/);
   assert.strictEqual(conv.data.payment_status, 'unpaid');
   assert.strictEqual(conv.data.total, 60);
 
@@ -259,6 +272,23 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   const moves = await req(`/stock/movements?product_id=${prod.data.id}`);
   assert.strictEqual(moves.status, 200);
   assert.strictEqual(moves.data.length, 3); // grn, sale, write_off
+
+  const itemLookup = await req(`/stock/item-lookup?q=Test%20Fire%20Blanket&product_id=${prod.data.id}`);
+  assert.strictEqual(itemLookup.status, 200);
+  assert.ok(itemLookup.data.matches.length >= 1);
+  assert.strictEqual(itemLookup.data.selected.movements.length, 3);
+
+  const supPerf = await req('/suppliers/performance');
+  assert.strictEqual(supPerf.status, 200);
+  assert.ok(supPerf.data.some((s) => s.id === sup.data.id && s.received_pos === 1));
+
+  const supDetail = await req(`/suppliers/${sup.data.id}/performance`);
+  assert.strictEqual(supDetail.status, 200);
+  assert.strictEqual(supDetail.data.products.length, 1);
+
+  const custPerf = await req('/customers/performance');
+  assert.strictEqual(custPerf.status, 200);
+  assert.ok(custPerf.data.some((c) => c.id === cust.data.id && c.total_revenue === 60));
 
   const summary = await req('/reports/summary');
   assert.strictEqual(summary.status, 200);

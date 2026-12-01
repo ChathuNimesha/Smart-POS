@@ -5,20 +5,40 @@ const blankP = {
   name: '', category: '', unit: 'pcs', cost_price: '', sell_price: '',
   reorder_level: 10, standard_cert: '', tracks_expiry: false, tracks_serial: false, supplier_id: '', price_reason: '',
 };
-const blankG = { product_id: '', batch_no: '', serial_no: '', quantity: '', expiry_date: '', inspection_due_date: '' };
+const blankG = {
+  product_id: '', batch_no: '', serial_no: '', quantity: '',
+  expiry_mode: 'period', expiry_date: '', shelf_life_value: '12', shelf_life_unit: 'months', inspection_due_date: '',
+};
 const blankA = { batch_id: '', change: '', reason: '' };
 const blankW = { batch_id: '', quantity: '', reason: '' };
 const blankS = { name: '', email: '', phone: '', lead_time_days: 7 };
 
+function previewExpiry(mode, exactDate, val, unit) {
+  if (mode === 'date') return exactDate || 'Not set';
+  const n = Number(val);
+  if (!Number.isInteger(n) || n <= 0) return 'Invalid period';
+  const d = new Date();
+  if (unit === 'days') d.setDate(d.getDate() + n);
+  else if (unit === 'months') d.setMonth(d.getMonth() + n);
+  else if (unit === 'years') d.setFullYear(d.getFullYear() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export default function Inventory({ user }) {
-  const [tab, setTab] = useState('products');
+  const [tab, setTab] = useState('lookup');
   const [q, setQ] = useState('');
   const [products, setProducts] = useState([]);
   const [batches, setBatches] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [supplierPerf, setSupplierPerf] = useState([]);
+  const [selectedSupplierPerf, setSelectedSupplierPerf] = useState(null);
   const [pos, setPos] = useState([]);
   const [movements, setMovements] = useState([]);
   const [nextCode, setNextCode] = useState('');
+
+  // Item Stock & Movement Search Engine
+  const [lookupQ, setLookupQ] = useState('');
+  const [lookupData, setLookupData] = useState({ matches: [], selected: null });
 
   const [p, setP] = useState(blankP);
   const [editingProductId, setEditingProductId] = useState(null);
@@ -36,6 +56,7 @@ export default function Inventory({ user }) {
 
   const [poForm, setPoForm] = useState({ supplier_id: '', notes: '', items: [{ product_id: '', quantity: 10, unit_cost: '' }] });
   const [moveTypeFilter, setMoveTypeFilter] = useState('');
+  const [moveSearch, setMoveSearch] = useState('');
 
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
@@ -49,8 +70,20 @@ export default function Inventory({ user }) {
     api('/products/next-code').then((r) => setNextCode(r.code)).catch(() => {});
   };
 
+  const loadLookup = (productId = '') => {
+    const qs = new URLSearchParams({ q: lookupQ });
+    if (productId) qs.set('product_id', productId);
+    api(`/stock/item-lookup?${qs.toString()}`).then(setLookupData).catch((e) => setErr(e.message));
+  };
+
   const loadPos = () => api('/purchase-orders').then(setPos).catch((e) => setErr(e.message));
-  const loadMovements = () => api(`/stock/movements${moveTypeFilter ? `?type=${moveTypeFilter}` : ''}`).then(setMovements).catch((e) => setErr(e.message));
+  const loadSupplierPerf = () => api('/suppliers/performance').then(setSupplierPerf).catch((e) => setErr(e.message));
+  const loadMovements = () => {
+    const qs = new URLSearchParams();
+    if (moveTypeFilter) qs.set('type', moveTypeFilter);
+    if (moveSearch.trim()) qs.set('q', moveSearch.trim());
+    api(`/stock/movements?${qs.toString()}`).then(setMovements).catch((e) => setErr(e.message));
+  };
 
   useEffect(() => {
     const t = setTimeout(loadCore, 150);
@@ -58,9 +91,17 @@ export default function Inventory({ user }) {
   }, [q]);
 
   useEffect(() => {
+    if (tab === 'lookup') {
+      const t = setTimeout(() => loadLookup(), 150);
+      return () => clearTimeout(t);
+    }
+  }, [tab, lookupQ]);
+
+  useEffect(() => {
     if (tab === 'pos' || tab === 'grn') loadPos();
+    if (tab === 'suppliers') loadSupplierPerf();
     if (tab === 'movements') loadMovements();
-  }, [tab, moveTypeFilter]);
+  }, [tab, moveTypeFilter, moveSearch]);
 
   const run = async (fn) => {
     setErr(''); setOk('');
@@ -117,16 +158,30 @@ export default function Inventory({ user }) {
         quantity: it.quantity,
         batch_no: `PO${id}-${it.sku}`,
         serial_no: '',
+        expiry_mode: 'period',
         expiry_date: '',
+        shelf_life_value: '12',
+        shelf_life_unit: 'months',
         inspection_due_date: '',
       })));
     } catch (e) { setErr(e.message); }
   };
 
+  const buildGrnItemPayload = (item) => ({
+    product_id: item.product_id,
+    batch_no: item.batch_no,
+    serial_no: item.serial_no,
+    quantity: +item.quantity,
+    expiry_date: item.expiry_mode === 'date' ? item.expiry_date : undefined,
+    shelf_life_value: item.expiry_mode === 'period' ? +item.shelf_life_value : undefined,
+    shelf_life_unit: item.expiry_mode === 'period' ? item.shelf_life_unit : undefined,
+    inspection_due_date: item.inspection_due_date || undefined,
+  });
+
   const receiveDirect = () => run(async () => {
-    await api('/stock/grn', { method: 'POST', body: { items: [{ ...g, quantity: +g.quantity }] } });
+    await api('/stock/grn', { method: 'POST', body: { items: [buildGrnItemPayload(g)] } });
     setG(blankG);
-    setOk('Stock received (FEFO batch created)');
+    setOk('Stock received (FEFO batch created with expiry)');
   });
 
   const receivePo = () => run(async () => {
@@ -134,7 +189,7 @@ export default function Inventory({ user }) {
       method: 'POST',
       body: {
         purchase_order_id: +grnPoId,
-        items: grnPoItems.map((it) => ({ ...it, quantity: +it.quantity })),
+        items: grnPoItems.map(buildGrnItemPayload),
       },
     });
     setGrnPoId('');
@@ -165,7 +220,14 @@ export default function Inventory({ user }) {
       setOk('Supplier added');
     }
     setSup(blankS);
+    loadSupplierPerf();
   });
+
+  const viewSupplierScorecard = async (id) => {
+    setErr('');
+    try { setSelectedSupplierPerf(await api(`/suppliers/${id}/performance`)); }
+    catch (e) { setErr(e.message); }
+  };
 
   const createPo = () => run(async () => {
     await api('/purchase-orders', {
@@ -193,16 +255,19 @@ export default function Inventory({ user }) {
   const sa = (k) => (e) => setA({ ...a, [k]: e.target.value });
   const sw = (k) => (e) => setW({ ...w, [k]: e.target.value });
 
+  const sel = lookupData.selected;
+
   return (
     <>
       <div className="tabs">
         {[
+          ['lookup', 'Item Stock Search'],
           ['products', 'Products'],
           ['batches', 'Batches & Adjustments'],
           ['grn', 'Receive Stock (GRN)'],
           ['pos', 'Purchase Orders'],
-          ['suppliers', 'Suppliers'],
-          ['movements', 'Stock Movements'],
+          ['suppliers', 'Suppliers & Performance'],
+          ['movements', 'All Movements'],
         ].map(([key, label]) => (
           <button key={key} className={`tab ${tab === key ? 'on' : ''}`} onClick={() => setTab(key)}>
             {label}
@@ -212,6 +277,102 @@ export default function Inventory({ user }) {
 
       {err && <div className="err">{err}</div>}
       {ok && <div className="okmsg">{ok}</div>}
+
+      {tab === 'lookup' && (
+        <div className="two">
+          <div className="card">
+            <h2>Item-Wise Stock Availability & Movement Search</h2>
+            <input
+              placeholder="Search by SKU (UN0001), product name, category, cert, or batch no…"
+              value={lookupQ}
+              onChange={(e) => setLookupQ(e.target.value)}
+            />
+            <div className="table-scroll" style={{ marginTop: 10 }}>
+              <table>
+                <thead><tr><th>SKU</th><th>Product</th><th className="num">Sellable</th><th className="num">On PO</th><th /></tr></thead>
+                <tbody>
+                  {lookupData.matches.map((m) => (
+                    <tr key={m.id} style={sel?.product?.id === m.id ? { background: '#fff4e6' } : undefined}>
+                      <td><b>{m.sku}</b></td>
+                      <td>
+                        {m.name}
+                        <div className="muted">{m.category || 'General'} · {m.standard_cert || 'No cert'}</div>
+                      </td>
+                      <td className="num">
+                        {Number(m.sellable_stock) <= m.reorder_level
+                          ? <span className="tag red">{m.sellable_stock}</span>
+                          : <span className="tag green">{m.sellable_stock}</span>}
+                        {Number(m.expired_stock) > 0 && <div className="muted" style={{ color: 'var(--bad)' }}>{m.expired_stock} exp</div>}
+                      </td>
+                      <td className="num">{m.on_order_qty > 0 ? <span className="tag blue">{m.on_order_qty}</span> : '—'}</td>
+                      <td><button className="btn alt sm" onClick={() => loadLookup(m.id)}>Inspect</button></td>
+                    </tr>
+                  ))}
+                  {!lookupData.matches.length && <tr><td colSpan="5" className="muted">No matching items found.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card">
+            {sel ? (
+              <>
+                <div className="row" style={{ marginBottom: 8 }}>
+                  <h2 style={{ flex: 1, margin: 0 }}>{sel.product.sku} — {sel.product.name}</h2>
+                </div>
+                <div className="muted" style={{ marginBottom: 10 }}>
+                  Supplier: <b>{sel.product.supplier_name || 'None'}</b> · Reorder level: <b>{sel.product.reorder_level}</b> · Sell: <b>{money(sel.product.sell_price)}</b>
+                </div>
+
+                <h3>Batch Availability (FEFO)</h3>
+                <div className="table-scroll" style={{ marginBottom: 14 }}>
+                  <table>
+                    <thead><tr><th>Batch</th><th className="num">Rem / Rec</th><th>Expiry</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {sel.batches.map((b) => (
+                        <tr key={b.id}>
+                          <td>{b.batch_no}</td>
+                          <td className="num">{b.quantity_remaining} / {b.quantity_received}</td>
+                          <td>{b.expiry_date ? String(b.expiry_date).slice(0, 10) : '—'}</td>
+                          <td>
+                            {b.quantity_remaining === 0
+                              ? <span className="tag">Depleted</span>
+                              : b.is_expired
+                                ? <span className="tag red">Expired</span>
+                                : b.days_to_expiry !== null && b.days_to_expiry <= 60
+                                  ? <span className="tag amber">{b.days_to_expiry}d left</span>
+                                  : <span className="tag green">Active</span>}
+                          </td>
+                        </tr>
+                      ))}
+                      {!sel.batches.length && <tr><td colSpan="4" className="muted">No batches recorded.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+
+                <h3>Movement Timeline ({sel.movements.length})</h3>
+                <div className="table-scroll" style={{ maxHeight: 280, overflowY: 'auto' }}>
+                  <table>
+                    <thead><tr><th>Date</th><th>Type</th><th>Batch</th><th className="num">Qty</th><th>Reason / Ref</th></tr></thead>
+                    <tbody>
+                      {sel.movements.map((mv) => (
+                        <tr key={mv.id}>
+                          <td className="muted">{String(mv.created_at).slice(0, 16).replace('T', ' ')}</td>
+                          <td><span className={`tag ${mv.quantity > 0 ? 'green' : 'amber'}`}>{mv.type}</span></td>
+                          <td>{mv.batch_no || '—'}</td>
+                          <td className="num"><b>{mv.quantity > 0 ? `+${mv.quantity}` : mv.quantity}</b></td>
+                          <td>{mv.reason || '—'} <span className="muted">{mv.user_name ? `(${mv.user_name})` : ''}</span></td>
+                        </tr>
+                      ))}
+                      {!sel.movements.length && <tr><td colSpan="5" className="muted">No movements for this item yet.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : <p className="muted">Select an item on the left to inspect batch availability and movement history.</p>}
+          </div>
+        </div>
+      )}
 
       {tab === 'products' && (
         <div className="two">
@@ -377,6 +538,7 @@ export default function Inventory({ user }) {
         <div className="two">
           <div className="card">
             <h2>Receive from Purchase Order</h2>
+            <p className="muted">Every received batch requires either an exact expiry date or a shelf-life time period.</p>
             <label>Open Purchase Order</label>
             <select value={grnPoId} onChange={(e) => selectGrnPo(e.target.value)}>
               <option value="">Select PO…</option>
@@ -394,9 +556,34 @@ export default function Inventory({ user }) {
                   <div style={{ width: 90 }}><label>Qty</label><input type="number" min="1" value={it.quantity} onChange={(e) => {
                     const copy = [...grnPoItems]; copy[idx].quantity = e.target.value; setGrnPoItems(copy);
                   }} /></div>
-                  <div style={{ flex: 1 }}><label>Expiry</label><input type="date" value={it.expiry_date} onChange={(e) => {
-                    const copy = [...grnPoItems]; copy[idx].expiry_date = e.target.value; setGrnPoItems(copy);
-                  }} /></div>
+                </div>
+                <label>Expiry (required)</label>
+                <div className="row">
+                  <select style={{ width: 'auto' }} value={it.expiry_mode} onChange={(e) => {
+                    const copy = [...grnPoItems]; copy[idx].expiry_mode = e.target.value; setGrnPoItems(copy);
+                  }}>
+                    <option value="period">Time period</option>
+                    <option value="date">Exact date</option>
+                  </select>
+                  {it.expiry_mode === 'date' ? (
+                    <input style={{ flex: 1 }} type="date" value={it.expiry_date} onChange={(e) => {
+                      const copy = [...grnPoItems]; copy[idx].expiry_date = e.target.value; setGrnPoItems(copy);
+                    }} />
+                  ) : (
+                    <>
+                      <input style={{ width: 80 }} type="number" min="1" value={it.shelf_life_value} onChange={(e) => {
+                        const copy = [...grnPoItems]; copy[idx].shelf_life_value = e.target.value; setGrnPoItems(copy);
+                      }} />
+                      <select style={{ width: 'auto' }} value={it.shelf_life_unit} onChange={(e) => {
+                        const copy = [...grnPoItems]; copy[idx].shelf_life_unit = e.target.value; setGrnPoItems(copy);
+                      }}>
+                        <option value="days">Days</option>
+                        <option value="months">Months</option>
+                        <option value="years">Years</option>
+                      </select>
+                    </>
+                  )}
+                  <span className="muted">→ Exp: <b>{previewExpiry(it.expiry_mode, it.expiry_date, it.shelf_life_value, it.shelf_life_unit)}</b></span>
                 </div>
               </div>
             ))}
@@ -405,6 +592,7 @@ export default function Inventory({ user }) {
 
           <div className="card">
             <h2>Direct GRN (no PO)</h2>
+            <p className="muted">Expiry date or shelf-life time period is required for batch traceability.</p>
             <label>Product</label>
             <select value={g.product_id} onChange={sg('product_id')}>
               <option value="">Select…</option>
@@ -413,8 +601,29 @@ export default function Inventory({ user }) {
             <label>Batch number</label><input value={g.batch_no} onChange={sg('batch_no')} />
             <label>Serial number (if applicable)</label><input value={g.serial_no} onChange={sg('serial_no')} />
             <label>Quantity</label><input type="number" min="1" value={g.quantity} onChange={sg('quantity')} />
-            <label>Expiry date</label><input type="date" value={g.expiry_date} onChange={sg('expiry_date')} />
-            <label>Inspection due date</label><input type="date" value={g.inspection_due_date} onChange={sg('inspection_due_date')} />
+            <label>Expiry input method (required)</label>
+            <div className="row">
+              <select style={{ width: 'auto' }} value={g.expiry_mode} onChange={sg('expiry_mode')}>
+                <option value="period">Time period</option>
+                <option value="date">Exact date</option>
+              </select>
+              {g.expiry_mode === 'date' ? (
+                <input style={{ flex: 1 }} type="date" value={g.expiry_date} onChange={sg('expiry_date')} />
+              ) : (
+                <>
+                  <input style={{ width: 85 }} type="number" min="1" value={g.shelf_life_value} onChange={sg('shelf_life_value')} />
+                  <select style={{ width: 'auto' }} value={g.shelf_life_unit} onChange={sg('shelf_life_unit')}>
+                    <option value="days">Days</option>
+                    <option value="months">Months</option>
+                    <option value="years">Years</option>
+                  </select>
+                </>
+              )}
+            </div>
+            <div className="muted" style={{ marginTop: 4 }}>
+              Calculated expiry date: <b>{previewExpiry(g.expiry_mode, g.expiry_date, g.shelf_life_value, g.shelf_life_unit)}</b>
+            </div>
+            <label>Inspection due date (optional)</label><input type="date" value={g.inspection_due_date} onChange={sg('inspection_due_date')} />
             <p><button className="btn" onClick={receiveDirect}>Receive stock</button></p>
           </div>
         </div>
@@ -490,40 +699,107 @@ export default function Inventory({ user }) {
       )}
 
       {tab === 'suppliers' && (
-        <div className="two">
-          <div className="card">
-            <h2>Suppliers</h2>
-            <table>
-              <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th className="num">Lead days</th><th className="num">Products</th><th /></tr></thead>
-              <tbody>
-                {suppliers.map((s) => (
-                  <tr key={s.id}>
-                    <td><b>{s.name}</b></td><td>{s.email || '—'}</td><td>{s.phone || '—'}</td>
-                    <td className="num">{s.lead_time_days}</td><td className="num">{s.product_count}</td>
-                    <td><button className="btn alt sm" onClick={() => { setEditingSupId(s.id); setSup({ name: s.name, email: s.email || '', phone: s.phone || '', lead_time_days: s.lead_time_days }); }}>Edit</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="card">
-            <div className="row">
-              <h2 style={{ flex: 1, margin: 0 }}>{editingSupId ? 'Edit supplier' : 'Add supplier'}</h2>
-              {editingSupId && <button className="btn alt sm" onClick={() => { setEditingSupId(null); setSup(blankS); }}>Cancel</button>}
+        <>
+          <div className="two">
+            <div>
+              <div className="card">
+                <h2>Supplier-Wise Performance Tracking</h2>
+                <p className="muted">Track lead time accuracy, PO fulfillment rate, total spend, and active stock per supplier.</p>
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Supplier</th><th className="num">Products</th><th className="num">Promised / Actual Lead</th>
+                        <th className="num">POs (Rec/Tot)</th><th className="num">On-Time %</th><th className="num">Total Spend</th><th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {supplierPerf.map((s) => (
+                        <tr key={s.id}>
+                          <td><b>{s.name}</b><div className="muted">{s.email || s.phone || '—'}</div></td>
+                          <td className="num">{s.product_count}</td>
+                          <td className="num">{s.lead_time_days}d / <b>{s.avg_actual_lead_days !== null ? `${s.avg_actual_lead_days}d` : '—'}</b></td>
+                          <td className="num">{s.received_pos} / {s.total_pos}</td>
+                          <td className="num">
+                            {s.on_time_pct !== null
+                              ? <span className={`tag ${s.on_time_pct >= 80 ? 'green' : 'amber'}`}>{s.on_time_pct}%</span>
+                              : '—'}
+                          </td>
+                          <td className="num">{money(s.total_spend)}</td>
+                          <td>
+                            <div className="row">
+                              <button className="btn alt sm" onClick={() => viewSupplierScorecard(s.id)}>Scorecard</button>
+                              <button className="btn alt sm" onClick={() => { setEditingSupId(s.id); setSup({ name: s.name, email: s.email || '', phone: s.phone || '', lead_time_days: s.lead_time_days }); }}>Edit</button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {selectedSupplierPerf && (
+                <div className="card">
+                  <div className="row" style={{ marginBottom: 8 }}>
+                    <h3 style={{ flex: 1, margin: 0 }}>Supplier Scorecard — {selectedSupplierPerf.supplier.name}</h3>
+                    <button className="btn alt sm" onClick={() => setSelectedSupplierPerf(null)}>Close</button>
+                  </div>
+                  <h4>Supplied Products ({selectedSupplierPerf.products.length})</h4>
+                  <table>
+                    <thead><tr><th>SKU</th><th>Product</th><th className="num">Sellable Stock</th><th className="num">30d Sold</th></tr></thead>
+                    <tbody>
+                      {selectedSupplierPerf.products.map((pr) => (
+                        <tr key={pr.id}>
+                          <td>{pr.sku}</td><td>{pr.name}</td>
+                          <td className="num">{pr.sellable_stock <= pr.reorder_level ? <span className="tag red">{pr.sellable_stock}</span> : pr.sellable_stock}</td>
+                          <td className="num">{pr.sold_30_days}</td>
+                        </tr>
+                      ))}
+                      {!selectedSupplierPerf.products.length && <tr><td colSpan="4" className="muted">No products assigned.</td></tr>}
+                    </tbody>
+                  </table>
+                  <h4 style={{ marginTop: 14 }}>PO & Delivery History</h4>
+                  <table>
+                    <thead><tr><th>PO #</th><th>Status</th><th>Created</th><th>Received</th><th className="num">Lead (d)</th><th className="num">Cost</th></tr></thead>
+                    <tbody>
+                      {selectedSupplierPerf.orders.map((o) => (
+                        <tr key={o.id}>
+                          <td>#{o.id}</td>
+                          <td><span className={`tag ${o.status === 'received' ? 'green' : 'amber'}`}>{o.status}</span></td>
+                          <td>{String(o.created_at).slice(0, 10)}</td>
+                          <td>{o.received_at ? String(o.received_at).slice(0, 10) : '—'}</td>
+                          <td className="num">{o.actual_lead_days !== null ? `${o.actual_lead_days}d` : '—'}</td>
+                          <td className="num">{money(o.total_cost)}</td>
+                        </tr>
+                      ))}
+                      {!selectedSupplierPerf.orders.length && <tr><td colSpan="6" className="muted">No purchase orders yet.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
-            <label>Name</label><input value={sup.name} onChange={(e) => setSup({ ...sup, name: e.target.value })} />
-            <label>Email</label><input type="email" value={sup.email} onChange={(e) => setSup({ ...sup, email: e.target.value })} />
-            <label>Phone</label><input value={sup.phone} onChange={(e) => setSup({ ...sup, phone: e.target.value })} />
-            <label>Lead time (days)</label><input type="number" min="0" value={sup.lead_time_days} onChange={(e) => setSup({ ...sup, lead_time_days: e.target.value })} />
-            <p><button className="btn" onClick={saveSupplier}>{editingSupId ? 'Save supplier' : 'Add supplier'}</button></p>
+
+            <div className="card">
+              <div className="row">
+                <h2 style={{ flex: 1, margin: 0 }}>{editingSupId ? 'Edit supplier' : 'Add supplier'}</h2>
+                {editingSupId && <button className="btn alt sm" onClick={() => { setEditingSupId(null); setSup(blankS); }}>Cancel</button>}
+              </div>
+              <label>Name</label><input value={sup.name} onChange={(e) => setSup({ ...sup, name: e.target.value })} />
+              <label>Email</label><input type="email" value={sup.email} onChange={(e) => setSup({ ...sup, email: e.target.value })} />
+              <label>Phone</label><input value={sup.phone} onChange={(e) => setSup({ ...sup, phone: e.target.value })} />
+              <label>Promised lead time (days)</label><input type="number" min="0" value={sup.lead_time_days} onChange={(e) => setSup({ ...sup, lead_time_days: e.target.value })} />
+              <p><button className="btn" onClick={saveSupplier}>{editingSupId ? 'Save supplier' : 'Add supplier'}</button></p>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {tab === 'movements' && (
         <div className="card">
           <div className="row" style={{ marginBottom: 10 }}>
-            <h2 style={{ flex: 1, margin: 0 }}>Stock movement audit log</h2>
+            <h2 style={{ flex: 1, margin: 0 }}>All Stock Movements</h2>
+            <input style={{ maxWidth: 230 }} placeholder="Search SKU, product, batch, reason…" value={moveSearch} onChange={(e) => setMoveSearch(e.target.value)} />
             <select style={{ width: 'auto' }} value={moveTypeFilter} onChange={(e) => setMoveTypeFilter(e.target.value)}>
               <option value="">All types</option>
               <option value="grn">GRN</option>

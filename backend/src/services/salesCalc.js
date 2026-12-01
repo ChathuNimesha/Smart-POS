@@ -51,12 +51,42 @@ function checkCreditLimit({ creditLimit, currentOutstanding, newTotal }) {
   return { allowed: true };
 }
 
-function generateDocumentNo(prefix = 'INV') {
-  const now = new Date();
-  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
-  return `${prefix}-${stamp}-${rand}`;
+function formatDocumentNo(type, lastNumber = 0) {
+  const prefix = type === 'quotation' ? 'UNQU_' : 'UNIN_';
+  return `${prefix}${String(Number(lastNumber || 0) + 1).padStart(4, '0')}`;
 }
 
-module.exports = { mergeSaleItems, computeTotals, computeDueDate, checkCreditLimit, generateDocumentNo };
+function generateDocumentNo(prefix = 'UNIN_') {
+  const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `${prefix}${rand}`;
+}
 
+/**
+ * Resolves a GRN item's expiry date from either an explicit YYYY-MM-DD expiry_date
+ * or a shelf-life time period (shelf_life_value + shelf_life_unit: days|months|years).
+ */
+function resolveExpiryDate({ expiry_date, shelf_life_value, shelf_life_unit }, baseDate = new Date()) {
+  if (expiry_date && /^\d{4}-\d{2}-\d{2}$/.test(String(expiry_date).slice(0, 10))) {
+    return String(expiry_date).slice(0, 10);
+  }
+  const val = Number(shelf_life_value);
+  const unit = String(shelf_life_unit || '').toLowerCase();
+  if (!Number.isInteger(val) || val <= 0 || !['days', 'months', 'years'].includes(unit)) {
+    return null;
+  }
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  if (unit === 'days') d.setDate(d.getDate() + val);
+  else if (unit === 'months') d.setMonth(d.getMonth() + val);
+  else if (unit === 'years') d.setFullYear(d.getFullYear() + val);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+module.exports = {
+  mergeSaleItems,
+  computeTotals,
+  computeDueDate,
+  checkCreditLimit,
+  formatDocumentNo,
+  generateDocumentNo,
+  resolveExpiryDate,
+};

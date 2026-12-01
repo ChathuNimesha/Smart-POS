@@ -5,7 +5,9 @@ const {
   computeTotals,
   computeDueDate,
   checkCreditLimit,
+  formatDocumentNo,
   generateDocumentNo,
+  resolveExpiryDate,
 } = require('../src/services/salesCalc');
 const { sanitizeEmailHtml } = require('../src/utils/http');
 
@@ -49,12 +51,27 @@ test('checkCreditLimit blocks credit sales exceeding customer limit', () => {
   assert.strictEqual(blocked.projected, 1001);
 });
 
+test('formatDocumentNo produces sequential UNIN_ and UNQU_ codes', () => {
+  assert.strictEqual(formatDocumentNo('invoice', 0), 'UNIN_0001');
+  assert.strictEqual(formatDocumentNo('invoice', 41), 'UNIN_0042');
+  assert.strictEqual(formatDocumentNo('quotation', 0), 'UNQU_0001');
+});
+
 test('generateDocumentNo produces unique prefixed IDs', () => {
-  const a = generateDocumentNo('INV');
-  const b = generateDocumentNo('QUO');
-  assert.match(a, /^INV-\d{8}-[A-F0-9]{6}$/);
-  assert.match(b, /^QUO-\d{8}-[A-F0-9]{6}$/);
+  const a = generateDocumentNo('UNIN_');
+  const b = generateDocumentNo('UNQU_');
+  assert.match(a, /^UNIN_[A-F0-9]{6}$/);
+  assert.match(b, /^UNQU_[A-F0-9]{6}$/);
   assert.notStrictEqual(a, b);
+});
+
+test('resolveExpiryDate handles exact date or shelf-life time period', () => {
+  assert.strictEqual(resolveExpiryDate({ expiry_date: '2028-05-10' }), '2028-05-10');
+  const base = new Date('2026-12-01T00:00:00');
+  assert.strictEqual(resolveExpiryDate({ shelf_life_value: 30, shelf_life_unit: 'days' }, base), '2026-12-31');
+  assert.strictEqual(resolveExpiryDate({ shelf_life_value: 6, shelf_life_unit: 'months' }, base), '2027-06-01');
+  assert.strictEqual(resolveExpiryDate({ shelf_life_value: 2, shelf_life_unit: 'years' }, base), '2028-12-01');
+  assert.strictEqual(resolveExpiryDate({}, base), null);
 });
 
 test('sanitizeEmailHtml strips dangerous scripts and event handlers', () => {

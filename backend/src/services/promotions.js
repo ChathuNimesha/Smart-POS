@@ -2,7 +2,28 @@ const pool = require('../db');
 const { sendEmail } = require('./email');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const list = (rows, f) => `<ul>${rows.map((r) => `<li>${f(r)}</li>`).join('')}</ul>`;
+
+const productTable = (rows, pct) => `
+  <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;">
+    <thead>
+      <tr style="background:#f8f9fb;border-bottom:2px solid #e3e8ee;">
+        <th style="text-align:left;padding:8px;">Product</th>
+        <th style="text-align:right;padding:8px;">Standard Price</th>
+        <th style="text-align:right;padding:8px;color:#d9480f;">Offer (${pct}% Off)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.map((r) => {
+        const price = Number(r.sell_price || 0);
+        const offer = price * (1 - pct / 100);
+        return `<tr>
+          <td style="padding:8px;border-bottom:1px solid #e3e8ee;"><b>${esc(r.name)}</b></td>
+          <td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;color:#6b7785;text-decoration:line-through;">${price.toFixed(2)}</td>
+          <td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;color:#2b8a3e;">${offer.toFixed(2)}</td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  </table>`;
 
 /** Build campaign content from a rule. Returns null when there is nothing worth sending. */
 async function buildContent(rule) {
@@ -21,8 +42,10 @@ async function buildContent(rule) {
        WHERE p.active=1 AND b.quantity_remaining>0 AND b.expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY)
        ${productFilter} GROUP BY p.id LIMIT 20`, [daysToExpiry, ...productIds]);
     if (!rows.length) return null;
-    return { subject: `${pct}% off selected safety stock – limited availability`,
-      html: `<p>Hello,</p><p>Take ${pct}% off these items while stock lasts:</p>${list(rows, (r) => `${esc(r.name)} (was ${esc(r.sell_price)})`)}<p>Contact us to order.</p>` };
+    return {
+      subject: `${pct}% Off Certified Safety Stock — Limited Batch Availability`,
+      html: `<p>Dear Safety Partner,</p><p>Take advantage of <b>${pct}% savings</b> on fresh, certified safety stock available for immediate dispatch:</p>${productTable(rows, pct)}<p>Reply to reserve quantities or request an official quotation.</p>`,
+    };
   }
   if (rule.trigger_type === 'slow_moving') {
     const [rows] = await pool.query(
@@ -31,12 +54,17 @@ async function buildContent(rule) {
        AND NOT EXISTS (SELECT 1 FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE si.product_id=p.id AND s.type='invoice' AND s.created_at>=DATE_SUB(NOW(),INTERVAL 90 DAY))
        ${productFilter} GROUP BY p.id LIMIT 20`, productIds);
     if (!rows.length) return null;
-    return { subject: `Special offer: ${pct}% off`, html: `<p>Hello,</p><p>Special ${pct}% pricing on:</p>${list(rows, (r) => `${esc(r.name)} (${esc(r.sell_price)})`)}` };
+    return {
+      subject: `Special B2B Pricing: ${pct}% Off Selected PPE & Signage`,
+      html: `<p>Dear Safety Partner,</p><p>We are offering special <b>${pct}% discount</b> pricing on in-stock industrial safety lines:</p>${productTable(rows, pct)}<p>Contact our sales team for bulk quotes and fast delivery.</p>`,
+    };
   }
   if (rule.trigger_type === 'repeat_reminder')
-    return { subject: 'Time to check your safety stock?',
-      html: '<p>Hello,</p><p>It has been a while since your last order. Please check expiry and inspection dates on your safety equipment, and get in touch for a quote.</p>' };
-  return null; // manual / new_product campaigns are written by a person or the AI draft
+    return {
+      subject: 'Safety Stock & Inspection Check-In',
+      html: '<p>Dear Safety Partner,</p><p>It has been a while since your last safety equipment order. We recommend reviewing expiry and statutory inspection due dates across your fire extinguishers, respirators, harnesses, and first-aid kits.</p><p>Reply anytime to request a tailored restock quotation.</p>',
+    };
+  return null;
 }
 
 async function recipients(rule) {
