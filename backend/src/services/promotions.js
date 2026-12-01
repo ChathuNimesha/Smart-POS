@@ -15,10 +15,11 @@ async function buildContent(rule) {
     throw new Error('Invalid discount percentage in promotion rule');
   const productFilter = productIds.length ? `AND p.id IN (${productIds.map(() => '?').join(',')})` : '';
   if (rule.trigger_type === 'near_expiry') {
+    const daysToExpiry = Math.max(1, Number(params.days_to_expiry || 60));
     const [rows] = await pool.query(
       `SELECT p.name, p.sell_price, MIN(b.expiry_date) expiry FROM stock_batches b JOIN products p ON p.id=b.product_id
-       WHERE b.quantity_remaining>0 AND b.expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY)
-       ${productFilter} GROUP BY p.id LIMIT 20`, [params.days_to_expiry || 60, ...productIds]);
+       WHERE p.active=1 AND b.quantity_remaining>0 AND b.expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL ? DAY)
+       ${productFilter} GROUP BY p.id LIMIT 20`, [daysToExpiry, ...productIds]);
     if (!rows.length) return null;
     return { subject: `${pct}% off selected safety stock – limited availability`,
       html: `<p>Hello,</p><p>Take ${pct}% off these items while stock lasts:</p>${list(rows, (r) => `${esc(r.name)} (was ${esc(r.sell_price)})`)}<p>Contact us to order.</p>` };
@@ -26,7 +27,8 @@ async function buildContent(rule) {
   if (rule.trigger_type === 'slow_moving') {
     const [rows] = await pool.query(
       `SELECT p.name, p.sell_price FROM products p JOIN stock_batches b ON b.product_id=p.id AND b.quantity_remaining>0
-       WHERE NOT EXISTS (SELECT 1 FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE si.product_id=p.id AND s.created_at>=DATE_SUB(NOW(),INTERVAL 90 DAY))
+       WHERE p.active=1 AND (b.expiry_date IS NULL OR b.expiry_date >= CURDATE())
+       AND NOT EXISTS (SELECT 1 FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE si.product_id=p.id AND s.type='invoice' AND s.created_at>=DATE_SUB(NOW(),INTERVAL 90 DAY))
        ${productFilter} GROUP BY p.id LIMIT 20`, productIds);
     if (!rows.length) return null;
     return { subject: `Special offer: ${pct}% off`, html: `<p>Hello,</p><p>Special ${pct}% pricing on:</p>${list(rows, (r) => `${esc(r.name)} (${esc(r.sell_price)})`)}` };
@@ -41,8 +43,9 @@ async function recipients(rule) {
   const base = `SELECT c.id FROM customers c WHERE c.email IS NOT NULL AND c.marketing_consent=1 AND c.unsubscribed_at IS NULL`;
   if (rule && rule.trigger_type === 'repeat_reminder') {
     const params = typeof rule.params === 'string' ? JSON.parse(rule.params) : rule.params || {};
-    const [r] = await pool.query(`${base} AND EXISTS (SELECT 1 FROM sales s WHERE s.customer_id=c.id)
-      AND (SELECT MAX(s.created_at) FROM sales s WHERE s.customer_id=c.id) < DATE_SUB(NOW(), INTERVAL ? DAY)`, [params.days || 90]);
+    const days = Math.max(1, Number(params.days || 90));
+    const [r] = await pool.query(`${base} AND EXISTS (SELECT 1 FROM sales s WHERE s.customer_id=c.id AND s.type='invoice')
+      AND (SELECT MAX(s.created_at) FROM sales s WHERE s.customer_id=c.id AND s.type='invoice') < DATE_SUB(NOW(), INTERVAL ? DAY)`, [days]);
     return r;
   }
   return (await pool.query(base))[0];

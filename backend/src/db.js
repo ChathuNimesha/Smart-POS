@@ -1,13 +1,21 @@
 require('dotenv').config();
 const mysql = require('mysql2/promise');
 
+const host = process.env.DB_HOST || 'localhost';
+const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(host);
+
 const pool = mysql.createPool({
-  host: process.env.DB_HOST,
+  host,
+  port: Number(process.env.DB_PORT) || 3306,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: 10,
+  // MySQL 8 caching_sha2_password on non-TLS localhost needs public key retrieval
+  allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL
+    ? process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true'
+    : isLocalHost,
 });
 
 module.exports = pool;

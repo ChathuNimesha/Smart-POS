@@ -56,6 +56,7 @@ CREATE TABLE purchase_orders (
   id INT AUTO_INCREMENT PRIMARY KEY,
   supplier_id INT NOT NULL,
   status ENUM('draft','sent','received','cancelled') DEFAULT 'draft',
+  notes VARCHAR(255) NULL,
   created_by INT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
@@ -107,7 +108,9 @@ CREATE TABLE sales (
   subtotal DECIMAL(12,2) NOT NULL,
   discount DECIMAL(12,2) DEFAULT 0,
   discount_reason VARCHAR(200),
+  notes VARCHAR(255) NULL,
   total DECIMAL(12,2) NOT NULL,
+  paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
   due_date DATE NULL,
   created_by INT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -192,7 +195,7 @@ CREATE TABLE email_log (
 
 CREATE TABLE alerts (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  type ENUM('low_stock','expiry_risk','slow_moving','review') NOT NULL,
+  type ENUM('low_stock','expiry_risk','slow_moving','review','inspection_due') NOT NULL,
   product_id INT NULL,
   batch_id INT NULL,
   message VARCHAR(255) NOT NULL,
@@ -200,4 +203,30 @@ CREATE TABLE alerts (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (product_id) REFERENCES products(id),
   FOREIGN KEY (batch_id) REFERENCES stock_batches(id)
+);
+
+CREATE TABLE payments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  sale_id INT NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  method ENUM('cash','card','bank_transfer') NOT NULL,
+  reference VARCHAR(100) NULL,
+  received_by INT NULL,
+  paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (sale_id) REFERENCES sales(id),
+  FOREIGN KEY (received_by) REFERENCES users(id)
+);
+
+CREATE TABLE price_history (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  product_id INT NOT NULL,
+  old_cost_price DECIMAL(12,2) NOT NULL,
+  new_cost_price DECIMAL(12,2) NOT NULL,
+  old_sell_price DECIMAL(12,2) NOT NULL,
+  new_sell_price DECIMAL(12,2) NOT NULL,
+  changed_by INT NULL,
+  reason VARCHAR(200) NULL,
+  changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (product_id) REFERENCES products(id),
+  FOREIGN KEY (changed_by) REFERENCES users(id)
 );

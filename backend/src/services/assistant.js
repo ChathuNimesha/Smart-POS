@@ -1,5 +1,6 @@
-const { complete } = require('./llm');
+const { complete, detectProvider } = require('./llm');
 const { buildSnapshot } = require('./snapshot');
+const { answerLocally } = require('./localAi');
 
 const SYSTEM = `You are the business assistant for a safety-equipment supplier's POS system.
 Answer ONLY from the JSON data provided. If the data does not contain the answer, say you do not have that data.
@@ -8,6 +9,9 @@ Alerts and flags support human decisions; they are not proof of wrongdoing.`;
 
 async function ask(question) {
   const data = await buildSnapshot();
+  if (detectProvider() === 'local') {
+    return { answer: answerLocally(question, data), data_used: data };
+  }
   const answer = await complete({
     system: SYSTEM,
     user: `DATA:\n${JSON.stringify(data)}\n\nQUESTION: ${question}`,

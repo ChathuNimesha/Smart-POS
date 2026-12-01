@@ -12,7 +12,7 @@ export default function Assistant() {
       setLog((old) => [{ question, ...r }, ...old]);
     } catch (e) {
       const message = e.message === 'LLM_API_KEY is not configured'
-        ? 'AI is not configured. Add LLM_API_KEY to backend/.env, then restart the backend.'
+        ? 'AI is not configured. Add a free Gemini/Groq key as LLM_API_KEY (or set LLM_PROVIDER=local) in backend/.env, then restart the backend.'
         : `Error: ${e.message}`;
       setLog((old) => [{ question, answer: message }, ...old]);
     } finally { setBusy(false); }

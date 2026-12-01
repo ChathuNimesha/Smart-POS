@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, money } from '../api';
+import { api, downloadFile, money, openPdf } from '../api';
 
 const currentMonth = () => {
   const now = new Date();
@@ -16,7 +16,7 @@ const compactMoney = (value) => new Intl.NumberFormat(undefined, {
 }).format(value);
 
 function MonthlySalesChart({ daily, label }) {
-  const width = 760; const height = 320;
+  const width = 760; const height = 300;
   const margin = { top: 20, right: 18, bottom: 36, left: 64 };
   const chartWidth = width - margin.left - margin.right;
   const chartHeight = height - margin.top - margin.bottom;
@@ -71,6 +71,7 @@ export default function Dashboard() {
   const [paymentMessage, setPaymentMessage] = useState('');
   const [payingId, setPayingId] = useState(null);
   const [paymentMethods, setPaymentMethods] = useState({});
+  const [paymentAmounts, setPaymentAmounts] = useState({});
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -89,8 +90,17 @@ export default function Dashboard() {
     setErr(''); setPaymentMessage(''); setPayingId(invoice.id);
     try {
       const paymentMethod = paymentMethods[invoice.id] || 'cash';
-      await api(`/sales/${invoice.id}/mark-paid`, { method: 'POST', body: { payment_method: paymentMethod } });
-      setPaymentMessage(`${invoice.invoice_no} marked as paid.`);
+      const rawAmount = paymentAmounts[invoice.id];
+      const amount = rawAmount === undefined || rawAmount === '' ? invoice.remaining_balance : Number(rawAmount);
+      const res = await api(`/sales/${invoice.id}/mark-paid`, {
+        method: 'POST',
+        body: { payment_method: paymentMethod, amount },
+      });
+      setPaymentMessage(
+        res.payment_status === 'paid'
+          ? `${invoice.invoice_no} marked as paid.`
+          : `Recorded ${money(amount)} on ${invoice.invoice_no} (remaining ${money(res.remaining_balance)}).`
+      );
       setRefreshKey((key) => key + 1);
     } catch (e) {
       setErr(e.message);
@@ -99,30 +109,33 @@ export default function Dashboard() {
     }
   };
 
-  const csv = async () => {
-    setErr('');
+  const sendReminder = async (invoice) => {
+    setErr(''); setPaymentMessage('');
     try {
-      const response = await api('/reports/sales.csv', { raw: true });
-      if (!response.ok) throw new Error('Could not export sales CSV');
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(await response.blob());
-      link.href = url;
-      link.download = 'sales.csv';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await api(`/sales/${invoice.id}/send-email`, { method: 'POST', body: { kind: 'reminder' } });
+      setPaymentMessage(`Payment reminder sent for ${invoice.invoice_no}.`);
     } catch (e) {
       setErr(e.message);
     }
   };
 
+  const exportCsv = (path, name) => {
+    setErr('');
+    downloadFile(path, name).catch((e) => setErr(e.message));
+  };
+
   const label = monthLabel(month);
-  const partialCount = data?.outstanding.partial_count || 0;
 
   return (
     <>
       <div className="dashboard-toolbar">
-        <div><h2>Business dashboard</h2><p className="muted">Choose a month to review sales and unpaid invoices.</p></div>
-        <label>Reporting month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
+        <div>
+          <h2>Business dashboard</h2>
+          <p className="muted">Choose a month to review sales, inventory value, and receivables.</p>
+        </div>
+        <div className="row">
+          <label style={{ margin: 0 }}>Reporting month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
+        </div>
       </div>
       {err && <div className="err" role="alert">{err}</div>}
       {paymentMessage && <div className="okmsg" role="status">{paymentMessage}</div>}
@@ -132,22 +145,19 @@ export default function Dashboard() {
           <div className="grid">
             {[
               ['Sales total', money(data.sales.total), label],
-              ['Invoices', data.sales.invoice_count, `Issued in ${label}`],
-              ['Average invoice', money(data.sales.average_invoice), label],
-              ['Unpaid invoices', data.unpaid.count, `${money(data.unpaid.total)} due in ${label}`],
-              ['Outstanding balance', money(data.outstanding.total), 'All unpaid invoices'],
-              ['Open alerts', data.open_alerts, 'Needs review'],
+              ['Invoices', data.sales.invoice_count, `Average ${money(data.sales.average_invoice)}`],
+              ['Unpaid / partial', data.unpaid.count, `${money(data.unpaid.total)} due in ${label}`],
+              ['Total receivables', money(data.outstanding.total), `${data.outstanding.unpaid_count} open invoices`],
+              ['Stock valuation', money(data.inventory_value?.cost || 0), `Retail ${money(data.inventory_value?.retail || 0)}`],
+              ['Open alerts', data.open_alerts, `${data.open_quotations || 0} open quotations`],
             ].map(([title, value, detail]) => (
               <div className="card" key={title}>
-                <div className="muted">{title}</div><div className="stat">{value}</div><div className="muted">{detail}</div>
+                <div className="muted">{title}</div>
+                <div className="stat">{value}</div>
+                <div className="muted">{detail}</div>
               </div>
             ))}
           </div>
-          {partialCount > 0 && (
-            <p className="muted">
-              {partialCount} partially paid invoice(s) are excluded from outstanding balances because payment amounts are not recorded.
-            </p>
-          )}
           <div className="two">
             <div className="card">
               <h2>Daily sales — {label}</h2>
@@ -156,44 +166,82 @@ export default function Dashboard() {
             <div className="card">
               <h2>Top products — {label}</h2>
               {data.top.length ? (
-                <table><thead><tr><th>Product</th><th>Units</th><th>Revenue</th></tr></thead><tbody>
+                <table><thead><tr><th>Product</th><th className="num">Units</th><th className="num">Revenue</th></tr></thead><tbody>
                   {data.top.map((item) => (
-                    <tr key={item.name}><td>{item.name}</td><td>{item.qty}</td><td>{money(item.revenue)}</td></tr>
+                    <tr key={item.name}><td>{item.name}</td><td className="num">{item.qty}</td><td className="num">{money(item.revenue)}</td></tr>
                   ))}
                 </tbody></table>
               ) : <p className="muted">No product sales in this month.</p>}
-              <p><button className="btn alt sm" onClick={csv}>Export sales CSV</button></p>
+              <div className="row" style={{ marginTop: 12 }}>
+                <button className="btn alt sm" onClick={() => exportCsv('/reports/sales.csv', 'sales.csv')}>Sales CSV</button>
+                <button className="btn alt sm" onClick={() => exportCsv('/reports/inventory.csv', 'inventory.csv')}>Stock CSV</button>
+                <button className="btn alt sm" onClick={() => exportCsv('/reports/expiry.csv', 'expiry-risk.csv')}>Expiry CSV</button>
+              </div>
             </div>
           </div>
           <div className="card">
-            <h2>Unpaid invoices — {label}</h2>
+            <h2>Unpaid & partial invoices — {label}</h2>
             {data.unpaid.invoices.length ? (
               <div className="table-scroll">
-                <table><thead><tr><th>Invoice</th><th>Customer</th><th>Issued</th><th>Due</th><th>Status</th><th>Outstanding</th><th>Record payment</th></tr></thead><tbody>
-                  {data.unpaid.invoices.map((invoice) => (
-                    <tr key={invoice.id}>
-                      <td>{invoice.invoice_no}</td><td>{invoice.company_name || 'Walk-in'}</td>
-                      <td>{dateLabel(invoice.created_at)}</td><td>{dateLabel(invoice.due_date)}</td>
-                      <td><span className={`tag ${invoice.overdue ? 'red' : 'amber'}`}>{invoice.overdue ? 'Overdue' : 'Unpaid'}</span></td>
-                      <td>{money(invoice.total)}</td>
-                      <td><div className="row settlement-controls">
-                        <select aria-label={`Payment method for ${invoice.invoice_no}`}
-                          value={paymentMethods[invoice.id] || 'cash'}
-                          onChange={(e) => setPaymentMethods((old) => ({ ...old, [invoice.id]: e.target.value }))}>
-                          <option value="cash">Cash</option><option value="card">Card</option>
-                        </select>
-                        <button className="btn sm" disabled={payingId === invoice.id} onClick={() => markAsPaid(invoice)}>
-                          {payingId === invoice.id ? 'Saving…' : 'Mark paid'}
-                        </button>
-                      </div></td>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Invoice</th><th>Customer</th><th>Due</th><th>Status</th>
+                      <th className="num">Total</th><th className="num">Remaining</th><th>Record payment</th><th>Actions</th>
                     </tr>
-                  ))}
-                </tbody></table>
+                  </thead>
+                  <tbody>
+                    {data.unpaid.invoices.map((invoice) => (
+                      <tr key={invoice.id}>
+                        <td>{invoice.invoice_no}</td>
+                        <td>{invoice.company_name || 'Walk-in'}</td>
+                        <td>{dateLabel(invoice.due_date)}</td>
+                        <td>
+                          <span className={`tag ${invoice.overdue ? 'red' : invoice.payment_status === 'partial' ? 'blue' : 'amber'}`}>
+                            {invoice.overdue ? 'Overdue' : invoice.payment_status === 'partial' ? 'Partial' : 'Unpaid'}
+                          </span>
+                        </td>
+                        <td className="num">{money(invoice.total)}</td>
+                        <td className="num"><b>{money(invoice.remaining_balance)}</b></td>
+                        <td>
+                          <div className="row settlement-controls">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              max={invoice.remaining_balance}
+                              aria-label={`Payment amount for ${invoice.invoice_no}`}
+                              value={paymentAmounts[invoice.id] ?? invoice.remaining_balance}
+                              onChange={(e) => setPaymentAmounts((old) => ({ ...old, [invoice.id]: e.target.value }))}
+                            />
+                            <select
+                              aria-label={`Payment method for ${invoice.invoice_no}`}
+                              value={paymentMethods[invoice.id] || 'cash'}
+                              onChange={(e) => setPaymentMethods((old) => ({ ...old, [invoice.id]: e.target.value }))}
+                            >
+                              <option value="cash">Cash</option>
+                              <option value="card">Card</option>
+                              <option value="bank_transfer">Bank</option>
+                            </select>
+                            <button className="btn sm" disabled={payingId === invoice.id} onClick={() => markAsPaid(invoice)}>
+                              {payingId === invoice.id ? 'Saving…' : 'Pay'}
+                            </button>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="row">
+                            <button className="btn alt sm" onClick={() => openPdf(`/invoices/${invoice.id}.pdf`).catch((e) => setErr(e.message))}>PDF</button>
+                            {invoice.customer_email && (
+                              <button className="btn alt sm" onClick={() => sendReminder(invoice)}>Remind</button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             ) : <p className="muted">No unpaid invoices in {label}.</p>}
-            {data.unpaid.partial_count > 0 && (
-              <p className="muted">Partially paid invoices are not listed because their remaining amounts are not recorded.</p>
-            )}
           </div>
         </>
       )}

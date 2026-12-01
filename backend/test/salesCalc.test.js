@@ -1,0 +1,67 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const {
+  mergeSaleItems,
+  computeTotals,
+  computeDueDate,
+  checkCreditLimit,
+  generateDocumentNo,
+} = require('../src/services/salesCalc');
+const { sanitizeEmailHtml } = require('../src/utils/http');
+
+test('mergeSaleItems combines duplicate product lines', () => {
+  const merged = mergeSaleItems([
+    { product_id: 1, quantity: 3 },
+    { product_id: 2, quantity: 1 },
+    { product_id: 1, quantity: 4 },
+  ]);
+  assert.deepStrictEqual(merged, [
+    { product_id: 1, quantity: 7 },
+    { product_id: 2, quantity: 1 },
+  ]);
+});
+
+test('mergeSaleItems rejects invalid quantity', () => {
+  assert.throws(() => mergeSaleItems([{ product_id: 1, quantity: 0 }]));
+  assert.throws(() => mergeSaleItems([]));
+});
+
+test('computeTotals handles percentage discounts and requires reason', () => {
+  const res = computeTotals({ subtotal: 200, discountPct: 15, discountReason: 'Bulk order' });
+  assert.strictEqual(res.discount, 30);
+  assert.strictEqual(res.total, 170);
+  assert.strictEqual(res.discountRatePct, 15);
+  assert.throws(() => computeTotals({ subtotal: 100, discount: 10, discountReason: '' }), /discount_reason required/);
+  assert.throws(() => computeTotals({ subtotal: 100, discount: 150, discountReason: 'Too much' }), /exceeds subtotal/);
+});
+
+test('computeDueDate derives date from credit_days when explicit date omitted', () => {
+  const d = computeDueDate(null, 30, new Date('2026-12-01T00:00:00'));
+  assert.strictEqual(d, '2026-12-31');
+  assert.strictEqual(computeDueDate('2027-01-15', 30), '2027-01-15');
+});
+
+test('checkCreditLimit blocks credit sales exceeding customer limit', () => {
+  assert.deepStrictEqual(checkCreditLimit({ creditLimit: 0, currentOutstanding: 500, newTotal: 900 }), { allowed: true });
+  assert.deepStrictEqual(checkCreditLimit({ creditLimit: 1000, currentOutstanding: 600, newTotal: 400 }), { allowed: true });
+  const blocked = checkCreditLimit({ creditLimit: 1000, currentOutstanding: 600, newTotal: 401 });
+  assert.strictEqual(blocked.allowed, false);
+  assert.strictEqual(blocked.projected, 1001);
+});
+
+test('generateDocumentNo produces unique prefixed IDs', () => {
+  const a = generateDocumentNo('INV');
+  const b = generateDocumentNo('QUO');
+  assert.match(a, /^INV-\d{8}-[A-F0-9]{6}$/);
+  assert.match(b, /^QUO-\d{8}-[A-F0-9]{6}$/);
+  assert.notStrictEqual(a, b);
+});
+
+test('sanitizeEmailHtml strips dangerous scripts and event handlers', () => {
+  const clean = sanitizeEmailHtml('<p onclick="alert(1)">Hello</p><script>evil()</script><a href="javascript:steal()">Click</a>');
+  assert.ok(!clean.includes('<script'));
+  assert.ok(!clean.includes('onclick'));
+  assert.ok(!clean.includes('javascript:'));
+  assert.ok(clean.includes('<p>Hello</p>'));
+});
+

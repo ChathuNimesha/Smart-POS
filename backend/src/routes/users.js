@@ -1,0 +1,57 @@
+const router = require('express').Router();
+const bcrypt = require('bcryptjs');
+const pool = require('../db');
+const { auth, role } = require('../middleware/auth');
+const { asyncHandler, parseId } = require('../utils/http');
+
+const ROLES = ['admin', 'manager', 'cashier', 'storekeeper'];
+
+router.use(auth, role('admin'));
+
+router.get('/', asyncHandler(async (req, res) => {
+  const [rows] = await pool.query(
+    'SELECT id, name, email, role, active, created_at FROM users ORDER BY created_at ASC'
+  );
+  res.json(rows);
+}));
+
+router.patch('/:id', asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'user id');
+  const [[target]] = await pool.query('SELECT id, name, role, active FROM users WHERE id=?', [id]);
+  if (!target) return res.status(404).json({ error: 'User not found' });
+
+  const nextName = req.body.name !== undefined ? String(req.body.name).trim() : target.name;
+  const nextRole = req.body.role !== undefined ? req.body.role : target.role;
+  const nextActive = req.body.active !== undefined ? Boolean(req.body.active) : Boolean(target.active);
+
+  if (!nextName) return res.status(400).json({ error: 'Name is required' });
+  if (!ROLES.includes(nextRole)) return res.status(400).json({ error: 'Invalid role' });
+  if (id === req.user.id && (!nextActive || nextRole !== 'admin')) {
+    return res.status(400).json({ error: 'You cannot deactivate or demote your own admin account' });
+  }
+
+  await pool.query('UPDATE users SET name=?, role=?, active=? WHERE id=?', [
+    nextName,
+    nextRole,
+    nextActive ? 1 : 0,
+    id,
+  ]);
+  res.json({ ok: true });
+}));
+
+router.post('/:id/reset-password', asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'user id');
+  const { password } = req.body;
+  if (!password || String(password).length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  }
+  const [r] = await pool.query('UPDATE users SET password_hash=? WHERE id=?', [
+    await bcrypt.hash(String(password), 10),
+    id,
+  ]);
+  if (!r.affectedRows) return res.status(404).json({ error: 'User not found' });
+  res.json({ ok: true });
+}));
+
+module.exports = router;
+

@@ -1,21 +1,51 @@
 let token = localStorage.getItem('token');
-export const setToken = (t) => { token = t; t ? localStorage.setItem('token', t) : localStorage.removeItem('token'); };
+let onUnauthorized = null;
+
+export const setToken = (t) => {
+  token = t;
+  t ? localStorage.setItem('token', t) : localStorage.removeItem('token');
+};
+
+export const setUnauthorizedHandler = (fn) => {
+  onUnauthorized = fn;
+};
 
 export async function api(path, { method = 'GET', body, raw } = {}) {
   const r = await fetch('/api' + path, {
     method,
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (r.status === 401 && onUnauthorized && !path.startsWith('/auth/login')) {
+    onUnauthorized();
+  }
   if (raw) return r;
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || 'Request failed');
   return d;
 }
 
-export async function openPdf(path) {        // PDF needs the auth header, so fetch as a blob
+export async function openPdf(path) {
   const r = await api(path, { raw: true });
-  if (!r.ok) return alert('Could not open file');
-  window.open(URL.createObjectURL(await r.blob()), '_blank');
+  if (!r.ok) throw new Error('Could not open PDF');
+  const url = URL.createObjectURL(await r.blob());
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-export const money = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export async function downloadFile(path, filename) {
+  const r = await api(path, { raw: true });
+  if (!r.ok) throw new Error(`Could not download ${filename}`);
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(await r.blob());
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const money = (n) =>
+  Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
