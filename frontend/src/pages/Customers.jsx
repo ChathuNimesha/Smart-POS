@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, money } from '../api';
+import { toast } from '../components/Toast.jsx';
 
 const blank = {
   company_name: '',
@@ -21,7 +22,6 @@ export default function Customers() {
   const [editingId, setEditingId] = useState(null);
   const [selected, setSelected] = useState(null);
   const [err, setErr] = useState('');
-  const [ok, setOk] = useState('');
 
   const load = () => {
     api('/customers?q=' + encodeURIComponent(q)).then(setRows).catch((e) => setErr(e.message));
@@ -40,20 +40,21 @@ export default function Customers() {
   }, [tab]);
 
   const save = async () => {
-    setErr(''); setOk('');
+    setErr('');
     try {
       if (editingId) {
         await api(`/customers/${editingId}`, { method: 'PUT', body: f });
-        setOk('Customer updated');
+        toast.success('Customer updated');
       } else {
         await api('/customers', { method: 'POST', body: f });
-        setOk('Customer created');
+        toast.success('Customer created');
       }
       setF(blank);
       setEditingId(null);
       load();
     } catch (e) {
       setErr(e.message);
+      toast.error(e.message);
     }
   };
 
@@ -82,6 +83,7 @@ export default function Customers() {
     setErr('');
     try {
       await api(`/customers/${c.id}/consent`, { method: 'POST', body: { consent: v } });
+      toast.info(v ? `Consent recorded for ${c.company_name}` : `Opted out ${c.company_name}`);
       load();
     } catch (e) { setErr(e.message); }
   };
@@ -96,52 +98,49 @@ export default function Customers() {
       </div>
 
       {err && <div className="err">{err}</div>}
-      {ok && <div className="okmsg">{ok}</div>}
 
       {tab === 'directory' && (
         <div className="two">
-          <div>
-            <div className="card">
-              <div className="row" style={{ marginBottom: 10 }}>
-                <h2 style={{ flex: 1, margin: 0 }}>Customers</h2>
-                <input style={{ maxWidth: 260 }} placeholder="Search company, contact, email…" value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Company</th><th>Contact</th><th>Email</th><th className="num">Balance / Limit</th><th>Marketing</th><th />
+          <div className="card">
+            <div className="row" style={{ marginBottom: 10 }}>
+              <h2 style={{ flex: 1, margin: 0 }}>Customers</h2>
+              <input style={{ maxWidth: 260 }} placeholder="Search company, contact, email…" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Company</th><th>Contact</th><th>Email</th><th className="num">Balance / Limit</th><th>Marketing</th><th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((c) => (
+                    <tr key={c.id}>
+                      <td><b>{c.company_name}</b></td>
+                      <td>{c.contact_person || '—'}</td>
+                      <td>{c.email || '—'}</td>
+                      <td className="num">
+                        {money(c.unpaid_balance)}
+                        <div className="muted">{Number(c.credit_limit) > 0 ? `/ ${money(c.credit_limit)}` : `${c.credit_days}d`}</div>
+                      </td>
+                      <td>
+                        {c.marketing_consent
+                          ? <span className="tag green">Consented</span>
+                          : <span className="tag">{c.unsubscribed_at ? 'Unsubscribed' : 'No consent'}</span>}{' '}
+                        <button className="btn alt sm" onClick={() => consent(c, !c.marketing_consent)}>
+                          {c.marketing_consent ? 'Opt out' : 'Consent'}
+                        </button>
+                      </td>
+                      <td>
+                        <div className="row">
+                          <button className="btn alt sm" onClick={() => startEdit(c)}>Edit</button>
+                          <button className="btn alt sm" onClick={() => viewHistory(c)}>Scorecard</button>
+                        </div>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((c) => (
-                      <tr key={c.id}>
-                        <td><b>{c.company_name}</b></td>
-                        <td>{c.contact_person || '—'}</td>
-                        <td>{c.email || '—'}</td>
-                        <td className="num">
-                          {money(c.unpaid_balance)}
-                          <div className="muted">{Number(c.credit_limit) > 0 ? `/ ${money(c.credit_limit)}` : `${c.credit_days}d`}</div>
-                        </td>
-                        <td>
-                          {c.marketing_consent
-                            ? <span className="tag green">Consented</span>
-                            : <span className="tag">{c.unsubscribed_at ? 'Unsubscribed' : 'No consent'}</span>}{' '}
-                          <button className="btn alt sm" onClick={() => consent(c, !c.marketing_consent)}>
-                            {c.marketing_consent ? 'Opt out' : 'Consent'}
-                          </button>
-                        </td>
-                        <td>
-                          <div className="row">
-                            <button className="btn alt sm" onClick={() => startEdit(c)}>Edit</button>
-                            <button className="btn alt sm" onClick={() => viewHistory(c)}>Scorecard</button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -172,38 +171,48 @@ export default function Customers() {
 
       {tab === 'performance' && (
         <div className="card">
-          <h2>Customer-Wise Performance & Payment Health</h2>
+          <h2>Customer-Wise Performance &amp; Payment Health</h2>
           <p className="muted">Track revenue contribution, order frequency, average order value, credit utilization, and overdue invoices per customer.</p>
           <div className="table-scroll">
             <table>
               <thead>
                 <tr>
                   <th>Customer</th><th className="num">Invoices</th><th className="num">90d Revenue</th>
-                  <th className="num">Lifetime Revenue</th><th className="num">Avg Order</th>
-                  <th className="num">Unpaid (Util %)</th><th>Payment Health</th><th>Last Order</th><th />
+                  <th className="num">Lifetime</th><th className="num">Avg Order</th>
+                  <th>Credit Utilization</th><th>Health</th><th>Last Order</th><th />
                 </tr>
               </thead>
               <tbody>
-                {perf.map((c) => (
-                  <tr key={c.id}>
-                    <td><b>{c.company_name}</b><div className="muted">{c.email || '—'}</div></td>
-                    <td className="num">{c.invoice_count} {c.quotation_count > 0 ? <span className="muted">(+{c.quotation_count}q)</span> : ''}</td>
-                    <td className="num">{money(c.revenue_90_days)}</td>
-                    <td className="num"><b>{money(c.total_revenue)}</b></td>
-                    <td className="num">{money(c.avg_order_value)}</td>
-                    <td className="num">
-                      {money(c.unpaid_balance)}
-                      {c.credit_utilization_pct !== null && <div className="muted">{c.credit_utilization_pct}% of limit</div>}
-                    </td>
-                    <td>
-                      <span className={`tag ${c.payment_health === 'Overdue' ? 'red' : c.payment_health === 'Balance Due' ? 'amber' : 'green'}`}>
-                        {c.payment_health}{c.overdue_count > 0 ? ` (${c.overdue_count})` : ''}
-                      </span>
-                    </td>
-                    <td>{c.last_order_at ? String(c.last_order_at).slice(0, 10) : '—'}</td>
-                    <td><button className="btn alt sm" onClick={() => viewHistory(c)}>Scorecard</button></td>
-                  </tr>
-                ))}
+                {perf.map((c) => {
+                  const util = c.credit_utilization_pct ?? 0;
+                  return (
+                    <tr key={c.id}>
+                      <td><b>{c.company_name}</b><div className="muted">{c.email || '—'}</div></td>
+                      <td className="num">{c.invoice_count} {c.quotation_count > 0 ? <span className="muted">(+{c.quotation_count}q)</span> : ''}</td>
+                      <td className="num">{money(c.revenue_90_days)}</td>
+                      <td className="num"><b>{money(c.total_revenue)}</b></td>
+                      <td className="num">{money(c.avg_order_value)}</td>
+                      <td style={{ minWidth: 145 }}>
+                        <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+                          <span>{money(c.unpaid_balance)}</span>
+                          {c.credit_utilization_pct !== null && <span className="muted">{c.credit_utilization_pct}%</span>}
+                        </div>
+                        {c.credit_utilization_pct !== null && (
+                          <div className="meter-track">
+                            <div className={`meter-fill ${util > 85 ? 'bad' : util > 60 ? 'warn' : 'ok'}`} style={{ width: `${Math.min(100, util)}%` }} />
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`tag ${c.payment_health === 'Overdue' ? 'red' : c.payment_health === 'Balance Due' ? 'amber' : 'green'}`}>
+                          {c.payment_health}{c.overdue_count > 0 ? ` (${c.overdue_count})` : ''}
+                        </span>
+                      </td>
+                      <td>{c.last_order_at ? String(c.last_order_at).slice(0, 10) : '—'}</td>
+                      <td><button className="btn alt sm" onClick={() => viewHistory(c)}>Scorecard</button></td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -211,7 +220,7 @@ export default function Customers() {
       )}
 
       {selected && (
-        <div className="card">
+        <div className="card fade-in">
           <div className="row" style={{ marginBottom: 8 }}>
             <h3 style={{ flex: 1, margin: 0 }}>Customer Scorecard — {selected.company_name}</h3>
             <button className="btn alt sm" onClick={() => setSelected(null)}>Close</button>
@@ -222,7 +231,7 @@ export default function Customers() {
           </div>
           <div className="two">
             <div>
-              <h4>Recent Invoices & Quotations</h4>
+              <h4>Recent Invoices &amp; Quotations</h4>
               <table>
                 <thead><tr><th>Document</th><th>Type</th><th>Date</th><th>Status</th><th className="num">Total</th></tr></thead>
                 <tbody>

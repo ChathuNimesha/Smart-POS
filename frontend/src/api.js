@@ -1,3 +1,5 @@
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '') + '/api';
+
 let token = localStorage.getItem('token');
 let onUnauthorized = null;
 
@@ -11,7 +13,7 @@ export const setUnauthorizedHandler = (fn) => {
 };
 
 export async function api(path, { method = 'GET', body, raw } = {}) {
-  const r = await fetch('/api' + path, {
+  const r = await fetch(API_BASE + path, {
     method,
     headers: {
       ...(body ? { 'Content-Type': 'application/json' } : {}),

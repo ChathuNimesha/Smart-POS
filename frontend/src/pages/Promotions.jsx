@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast.jsx';
 
 const ruleParams = (value) => {
   if (!value) return {};
@@ -44,9 +45,16 @@ export default function Promotions() {
 
   const act = async (fn, okText) => {
     setErr(''); setMsg(''); setBusy(true);
-    try { const r = await fn(); setMsg(okText ? (typeof okText === 'function' ? okText(r) : okText) : ''); load(); }
-    catch (e) { setErr(e.message); }
-    finally { setBusy(false); }
+    try {
+      const r = await fn();
+      const text = okText ? (typeof okText === 'function' ? okText(r) : okText) : '';
+      setMsg(text);
+      if (text) toast.success(text);
+      load();
+    } catch (e) {
+      setErr(e.message);
+      toast.error(e.message);
+    } finally { setBusy(false); }
   };
 
   const updateParams = (ruleId, patch) => setEdits((old) => ({

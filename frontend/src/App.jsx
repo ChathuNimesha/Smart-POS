@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { api, setToken, setUnauthorizedHandler } from './api';
 import Login from './components/Login.jsx';
+import { Icons } from './components/Icons.jsx';
+import { ToastContainer } from './components/Toast.jsx';
 
 const loadDashboard = () => import('./pages/Dashboard.jsx');
 const loadPOS = () => import('./pages/POS.jsx');
@@ -23,15 +25,15 @@ const Assistant = lazy(loadAssistant);
 const Users = lazy(loadUsers);
 
 const PAGES = [
-  ['Dashboard', Dashboard, ['admin', 'manager'], loadDashboard],
-  ['POS', POS, ['admin', 'manager', 'cashier'], loadPOS],
-  ['Customers', Customers, ['admin', 'manager', 'cashier'], loadCustomers],
-  ['Inventory', Inventory, ['admin', 'manager', 'storekeeper'], loadInventory],
-  ['Alerts', Alerts, ['admin', 'manager', 'storekeeper'], loadAlerts],
-  ['Forecast', Forecast, ['admin', 'manager', 'storekeeper'], loadForecast],
-  ['Promotions', Promotions, ['admin', 'manager'], loadPromotions],
-  ['AI Assistant', Assistant, ['admin', 'manager'], loadAssistant],
-  ['Users', Users, ['admin'], loadUsers],
+  ['Dashboard', Dashboard, ['admin', 'manager'], loadDashboard, Icons.Dashboard],
+  ['POS', POS, ['admin', 'manager', 'cashier'], loadPOS, Icons.POS],
+  ['Customers', Customers, ['admin', 'manager', 'cashier'], loadCustomers, Icons.Customers],
+  ['Inventory', Inventory, ['admin', 'manager', 'storekeeper'], loadInventory, Icons.Inventory],
+  ['Alerts', Alerts, ['admin', 'manager', 'storekeeper'], loadAlerts, Icons.Alerts],
+  ['Forecast', Forecast, ['admin', 'manager', 'storekeeper'], loadForecast, Icons.Forecast],
+  ['Promotions', Promotions, ['admin', 'manager'], loadPromotions, Icons.Promotions],
+  ['AI Assistant', Assistant, ['admin', 'manager'], loadAssistant, Icons.Assistant],
+  ['Users', Users, ['admin'], loadUsers, Icons.Users],
 ];
 
 function PageSkeleton() {
@@ -54,9 +56,18 @@ function PageSkeleton() {
   );
 }
 
+const initials = (name = '') =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'U';
+
 export default function App() {
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || 'null'));
   const [page, setPage] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const logout = () => {
     setToken(null);
@@ -77,44 +88,90 @@ export default function App() {
     }
   }, []);
 
-  if (!user) return <Login onLogin={setUser} />;
+  if (!user) return (
+    <>
+      <Login onLogin={setUser} />
+      <ToastContainer />
+    </>
+  );
 
   const allowed = PAGES.filter((p) => p[2].includes(user.role));
   const [name, Page] = allowed.find((p) => p[0] === page) || allowed[0];
 
+  const selectPage = (nextName) => {
+    setPage(nextName);
+    setMenuOpen(false);
+  };
+
   return (
-    <>
-      <header className="topbar">
-        <div className="brand-mark">
-          <span className="brand-dot" />
-          <strong>Smart <b>POS</b></strong>
+    <div className="app-shell">
+      <div className={`sidebar-backdrop ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen(false)} />
+      <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
+        <div className="sidebar-brand">
+          <div className="brand-icon-box">SP</div>
+          <div>
+            <strong>Smart POS</strong>
+            <span>Safety Equipment ERP</span>
+          </div>
         </div>
-        <nav aria-label="Main navigation">
-          {allowed.map(([n, , , preload]) => (
+
+        <nav className="sidebar-nav" aria-label="Main navigation">
+          {allowed.map(([n, , , preload, Icon]) => (
             <button
               key={n}
-              className={n === name ? 'on' : ''}
+              className={`nav-item ${n === name ? 'on' : ''}`}
               onMouseEnter={() => preload()}
               onFocus={() => preload()}
-              onClick={() => setPage(n)}
+              onClick={() => selectPage(n)}
             >
-              {n}
+              <Icon size={17} />
+              <span>{n}</span>
             </button>
           ))}
         </nav>
-        <div className="user-pill">
-          <span className="user-name">{user.name}</span>
-          <span className="role-chip">{user.role}</span>
-        </div>
-        <button className="btn alt sm logout-btn" onClick={logout}>Log out</button>
-      </header>
-      <main>
-        <Suspense fallback={<PageSkeleton />}>
-          <div key={name} className="page-enter">
-            <Page user={user} />
+
+        <div className="sidebar-footer">
+          <div className="user-card">
+            <div className="avatar">{initials(user.name)}</div>
+            <div className="user-meta">
+              <div className="u-name">{user.name}</div>
+              <span className="role-chip">{user.role}</span>
+            </div>
           </div>
-        </Suspense>
-      </main>
-    </>
+          <button className="logout-side" onClick={logout}>
+            <Icons.Logout size={15} />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="main-wrap">
+        <header className="topbar-sub">
+          <button
+            type="button"
+            className="menu-toggle"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label="Toggle navigation"
+          >
+            <Icons.Menu size={18} />
+          </button>
+          <h1 className="topbar-title">{name}</h1>
+          <span className="topbar-status">
+            <span className="live-dot" />
+            <span>FEFO &amp; Audit Active</span>
+          </span>
+        </header>
+
+        <main className="workspace">
+          <Suspense fallback={<PageSkeleton />}>
+            <div key={name} className="page-enter">
+              <Page user={user} />
+            </div>
+          </Suspense>
+        </main>
+      </div>
+
+      <ToastContainer />
+    </div>
   );
 }

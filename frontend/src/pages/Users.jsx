@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import PasswordInput from '../components/PasswordInput.jsx';
+import { toast } from '../components/Toast.jsx';
 
 const blank = { name: '', email: '', password: '', role: 'cashier' };
 
@@ -17,8 +18,8 @@ export default function Users({ user }) {
 
   const act = async (fn, successMsg) => {
     setErr(''); setOk('');
-    try { await fn(); setOk(successMsg); load(); }
-    catch (e) { setErr(e.message); }
+    try { await fn(); setOk(successMsg); toast.success(successMsg); load(); }
+    catch (e) { setErr(e.message); toast.error(e.message); }
   };
 
   const createUser = () => act(async () => {

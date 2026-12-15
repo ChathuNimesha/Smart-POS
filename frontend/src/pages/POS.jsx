@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, money, openPdf } from '../api';
+import { Icons } from '../components/Icons.jsx';
+import { toast } from '../components/Toast.jsx';
 
 const addDaysYmd = (days) => {
   const d = new Date();
@@ -9,6 +11,7 @@ const addDaysYmd = (days) => {
 
 export default function POS({ user }) {
   const [tab, setTab] = useState('register');
+  const [viewMode, setViewMode] = useState('grid');
   const [q, setQ] = useState('');
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -54,7 +57,9 @@ export default function POS({ user }) {
       const existing = c.find((i) => i.id === p.id);
       if (existing) {
         if (docType === 'invoice' && existing.qty + 1 > maxStock) {
-          setErr(`Only ${maxStock} sellable units available for ${p.name}`);
+          const m = `Only ${maxStock} sellable units available for ${p.name}`;
+          setErr(m);
+          toast.error(m);
           return c;
         }
         return c.map((i) => (i.id === p.id ? { ...i, qty: i.qty + 1 } : i));
@@ -66,7 +71,11 @@ export default function POS({ user }) {
   const setQty = (id, rawQty) => {
     const item = cart.find((i) => i.id === id);
     const maxStock = Number(item?.stock || 999999);
-    let qty = Math.max(1, parseInt(rawQty, 10) || 1);
+    let qty = parseInt(rawQty, 10);
+    if (Number.isNaN(qty) || qty <= 0) {
+      setCart((c) => c.filter((i) => i.id !== id));
+      return;
+    }
     if (docType === 'invoice' && qty > maxStock) qty = maxStock;
     setCart((c) => c.map((i) => (i.id === id ? { ...i, qty } : i)));
   };
@@ -76,6 +85,7 @@ export default function POS({ user }) {
     const exact = products.find((p) => p.sku.toLowerCase() === q.trim().toLowerCase());
     if (exact && (docType === 'quotation' || Number(exact.stock) > 0)) {
       add(exact);
+      toast.info(`Added ${exact.name}`);
       setQ('');
     }
   };
@@ -116,6 +126,7 @@ export default function POS({ user }) {
         },
       });
       setMsg(r);
+      toast.success(`${r.type === 'quotation' ? 'Quotation' : 'Invoice'} ${r.invoice_no} created`);
       setCart([]);
       setDisc('');
       setReason('');
@@ -123,6 +134,7 @@ export default function POS({ user }) {
       loadCustomers();
     } catch (e) {
       setErr(e.message);
+      toast.error(e.message);
     } finally {
       setBusy(false);
     }
@@ -134,10 +146,12 @@ export default function POS({ user }) {
       const method = convertPay[sale.id] || 'cash';
       const res = await api(`/sales/${sale.id}/convert`, { method: 'POST', body: { payment_method: method } });
       setMsg({ sale_id: res.sale_id, invoice_no: res.invoice_no, type: 'invoice' });
+      toast.success(`Converted ${sale.invoice_no} → ${res.invoice_no}`);
       loadSales();
       loadCustomers();
     } catch (e) {
       setErr(e.message);
+      toast.error(e.message);
     } finally {
       setBusy(false);
     }
@@ -147,17 +161,22 @@ export default function POS({ user }) {
     setErr('');
     try {
       await api(`/sales/${saleId}/send-email`, { method: 'POST', body: { kind: 'document' } });
-      alert('Email sent / logged.');
+      toast.success('Document email sent / logged.');
     } catch (e) {
       setErr(e.message);
+      toast.error(e.message);
     }
   };
+
+  const creditPct = selectedCustomer && Number(selectedCustomer.credit_limit) > 0
+    ? Math.min(100, (Number(selectedCustomer.unpaid_balance) / Number(selectedCustomer.credit_limit)) * 100)
+    : 0;
 
   return (
     <>
       <div className="tabs">
         <button className={`tab ${tab === 'register' ? 'on' : ''}`} onClick={() => setTab('register')}>POS Register</button>
-        <button className={`tab ${tab === 'history' ? 'on' : ''}`} onClick={() => setTab('history')}>Invoices & Quotations</button>
+        <button className={`tab ${tab === 'history' ? 'on' : ''}`} onClick={() => setTab('history')}>Invoices &amp; Quotations</button>
       </div>
 
       {err && <div className="err">{err}</div>}
@@ -165,7 +184,7 @@ export default function POS({ user }) {
         <div className="okmsg row">
           <span>{msg.type === 'quotation' ? 'Quotation' : 'Invoice'} <b>{msg.invoice_no}</b> saved.</span>
           <button className="btn alt sm" onClick={() => openPdf(`/invoices/${msg.sale_id}.pdf`).catch((e) => setErr(e.message))}>
-            Open PDF
+            <Icons.File size={14} /> Open PDF
           </button>
         </div>
       )}
@@ -173,50 +192,78 @@ export default function POS({ user }) {
       {tab === 'register' && (
         <div className="two">
           <div className="card">
-            <h2>Products</h2>
+            <div className="row" style={{ marginBottom: 10 }}>
+              <h2 style={{ flex: 1, margin: 0 }}>Catalog</h2>
+              <div className="tabs" style={{ marginBottom: 0 }}>
+                <button className={`tab ${viewMode === 'grid' ? 'on' : ''}`} onClick={() => setViewMode('grid')}>Cards</button>
+                <button className={`tab ${viewMode === 'table' ? 'on' : ''}`} onClick={() => setViewMode('table')}>List</button>
+              </div>
+            </div>
             <input
               placeholder="Search name, category, or scan SKU + Enter…"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={handleScanEnter}
             />
-            <div className="table-scroll" style={{ marginTop: 8 }}>
-              <table>
-                <thead><tr><th>SKU</th><th>Name</th><th>Cert</th><th className="num">Price</th><th className="num">Stock</th><th /></tr></thead>
-                <tbody>
-                  {products.map((p) => (
-                    <tr key={p.id}>
-                      <td>{p.sku}</td>
-                      <td>{p.name}</td>
-                      <td>{p.standard_cert || '—'}</td>
-                      <td className="num">{money(p.sell_price)}</td>
-                      <td className="num">
-                        {Number(p.stock) <= p.reorder_level
-                          ? <span className="tag red">{p.stock}</span>
-                          : p.stock}
-                        {Number(p.expired_stock) > 0 && <span className="tag amber" style={{ marginLeft: 4 }}>+{p.expired_stock} exp</span>}
-                      </td>
-                      <td>
-                        <button
-                          className="btn sm"
-                          disabled={docType === 'invoice' && Number(p.stock) < 1}
-                          onClick={() => add(p)}
-                        >
-                          Add
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+
+            {viewMode === 'grid' ? (
+              <div className="pos-grid">
+                {products.map((p) => {
+                  const disabled = docType === 'invoice' && Number(p.stock) < 1;
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className="pos-item"
+                      disabled={disabled}
+                      onClick={() => add(p)}
+                    >
+                      <div className="pos-item-top">
+                        <span className="pos-sku">{p.sku}</span>
+                        {p.standard_cert && <span className="tag blue">{p.standard_cert}</span>}
+                      </div>
+                      <div className="pos-name">{p.name}</div>
+                      <div className="pos-foot">
+                        <span className="pos-price">{money(p.sell_price)}</span>
+                        <span className={`tag ${Number(p.stock) <= p.reorder_level ? 'red' : 'green'}`}>
+                          {p.stock} {p.unit || 'pcs'}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+                {!products.length && <p className="muted">No products match your search.</p>}
+              </div>
+            ) : (
+              <div className="table-scroll" style={{ marginTop: 10 }}>
+                <table>
+                  <thead><tr><th>SKU</th><th>Name</th><th>Cert</th><th className="num">Price</th><th className="num">Stock</th><th /></tr></thead>
+                  <tbody>
+                    {products.map((p) => (
+                      <tr key={p.id}>
+                        <td><b>{p.sku}</b></td>
+                        <td>{p.name}</td>
+                        <td>{p.standard_cert || '—'}</td>
+                        <td className="num">{money(p.sell_price)}</td>
+                        <td className="num">
+                          {Number(p.stock) <= p.reorder_level ? <span className="tag red">{p.stock}</span> : p.stock}
+                        </td>
+                        <td>
+                          <button className="btn sm" disabled={docType === 'invoice' && Number(p.stock) < 1} onClick={() => add(p)}>Add</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="card">
-            <div className="row" style={{ marginBottom: 6 }}>
+            <div className="row" style={{ marginBottom: 8 }}>
               <div style={{ flex: 1 }}>
-                <h2 style={{ margin: 0 }}>{docType === 'quotation' ? 'New Quotation' : 'New Invoice'}</h2>
-                {nextDocNo && <span className="muted">Next No: <b>{nextDocNo}</b></span>}
+                <h2 style={{ margin: 0 }}>{docType === 'quotation' ? 'New Quotation' : 'Current Sale'}</h2>
+                {nextDocNo && <span className="muted">Next: <b>{nextDocNo}</b></span>}
               </div>
               <select style={{ width: 'auto' }} value={docType} onChange={(e) => setDocType(e.target.value)}>
                 <option value="invoice">Invoice (UNIN_)</option>
@@ -225,19 +272,27 @@ export default function POS({ user }) {
             </div>
 
             {docType === 'quotation' && (
-              <div className="tag blue" style={{ display: 'block', marginBottom: 10, padding: '6px 10px' }}>
-                Quotation mode saves a formal price quote without deducting stock. Convert it to an invoice once the customer confirms.
+              <div className="tag blue" style={{ display: 'block', marginBottom: 10, padding: '7px 10px', borderRadius: 10 }}>
+                Quotation mode saves a formal price quote without deducting FEFO stock.
               </div>
             )}
 
-            {cart.map((i) => (
-              <div className="row" key={i.id} style={{ marginBottom: 6 }}>
-                <span style={{ flex: 1 }}>{i.name} <span className="muted">({money(i.sell_price)})</span></span>
-                <input type="number" min="1" max={docType === 'invoice' ? i.stock : undefined} style={{ width: 68 }} value={i.qty} onChange={(e) => setQty(i.id, e.target.value)} />
-                <button className="btn alt sm" onClick={() => setCart(cart.filter((c) => c.id !== i.id))}>✕</button>
-              </div>
-            ))}
-            {!cart.length && <p className="muted">Cart is empty — click Add or scan SKU.</p>}
+            <div style={{ display: 'grid', gap: 8, margin: '10px 0' }}>
+              {cart.map((i) => (
+                <div className="row" key={i.id} style={{ padding: '8px 10px', background: 'var(--surface-2)', borderRadius: 10, border: '1px solid var(--line)' }}>
+                  <div style={{ flex: 1, minWidth: 110 }}>
+                    <div style={{ fontWeight: 650, fontSize: 13.5 }}>{i.name}</div>
+                    <div className="muted">{money(i.sell_price)} × {i.qty} = <b>{money(i.qty * Number(i.sell_price))}</b></div>
+                  </div>
+                  <div className="stepper">
+                    <button type="button" onClick={() => setQty(i.id, i.qty - 1)} aria-label="Decrease quantity">−</button>
+                    <input type="number" min="1" max={docType === 'invoice' ? i.stock : undefined} value={i.qty} onChange={(e) => setQty(i.id, e.target.value)} />
+                    <button type="button" onClick={() => setQty(i.id, i.qty + 1)} aria-label="Increase quantity">+</button>
+                  </div>
+                </div>
+              ))}
+              {!cart.length && <p className="muted">Cart is empty — click any product card or scan SKU.</p>}
+            </div>
 
             <label>Customer {pay === 'credit' && '(required for credit)'}</label>
             <select value={customer} onChange={(e) => onCustomerChange(e.target.value)}>
@@ -247,9 +302,16 @@ export default function POS({ user }) {
               ))}
             </select>
             {selectedCustomer && (
-              <div className="muted" style={{ marginTop: 4 }}>
-                Credit limit: {Number(selectedCustomer.credit_limit) > 0 ? money(selectedCustomer.credit_limit) : 'No limit'} |
-                Outstanding: {money(selectedCustomer.unpaid_balance)}
+              <div style={{ marginTop: 6, padding: '8px 10px', background: 'var(--surface-2)', borderRadius: 8 }}>
+                <div className="row" style={{ justifyContent: 'space-between', fontSize: 12.5 }}>
+                  <span className="muted">Credit used: <b>{money(selectedCustomer.unpaid_balance)}</b></span>
+                  <span className="muted">Limit: <b>{Number(selectedCustomer.credit_limit) > 0 ? money(selectedCustomer.credit_limit) : 'No limit'}</b></span>
+                </div>
+                {Number(selectedCustomer.credit_limit) > 0 && (
+                  <div className="meter-track">
+                    <div className={`meter-fill ${creditPct > 85 ? 'bad' : creditPct > 60 ? 'warn' : 'ok'}`} style={{ width: `${creditPct}%` }} />
+                  </div>
+                )}
               </div>
             )}
 
@@ -273,13 +335,13 @@ export default function POS({ user }) {
 
             <label>Discount</label>
             <div className="row">
-              <select style={{ width: 90 }} value={discMode} onChange={(e) => setDiscMode(e.target.value)}>
+              <select style={{ width: 88 }} value={discMode} onChange={(e) => setDiscMode(e.target.value)}>
                 <option value="amount">Amt</option>
                 <option value="pct">%</option>
               </select>
               <input style={{ flex: 1 }} type="number" min="0" step="0.01" value={disc} onChange={(e) => setDisc(e.target.value)} />
             </div>
-            {discPct > 10 && <div className="muted" style={{ color: '#9c6b00' }}>Discount exceeds 10% — will be flagged for review.</div>}
+            {discPct > 10 && <div className="muted" style={{ color: 'var(--amber)', marginTop: 4 }}>Exceeds 10% — flagged for manager review.</div>}
 
             {discAmount > 0 && (
               <>
@@ -291,11 +353,23 @@ export default function POS({ user }) {
             <label>Notes (optional)</label>
             <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="PO reference or delivery note" />
 
-            <p>
-              Subtotal {money(subtotal)} {discAmount > 0 && `− ${money(discAmount)}`}
-              <br />
-              <span className="stat">{money(total)}</span>
-            </p>
+            <div style={{ margin: '14px 0', paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <span className="muted">Subtotal</span>
+                <span>{money(subtotal)}</span>
+              </div>
+              {discAmount > 0 && (
+                <div className="row" style={{ justifyContent: 'space-between', color: 'var(--bad)' }}>
+                  <span>Discount</span>
+                  <span>−{money(discAmount)}</span>
+                </div>
+              )}
+              <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
+                <b>Total</b>
+                <span className="stat" style={{ margin: 0 }}>{money(total)}</span>
+              </div>
+            </div>
+
             <button className="btn" style={{ width: '100%' }} disabled={!cart.length || busy} onClick={checkout}>
               {busy ? 'Processing…' : docType === 'quotation' ? 'Save Quotation' : 'Complete Sale'}
             </button>
@@ -306,7 +380,7 @@ export default function POS({ user }) {
       {tab === 'history' && (
         <div className="card">
           <div className="row" style={{ marginBottom: 12 }}>
-            <h2 style={{ flex: 1, margin: 0 }}>Recent Invoices & Quotations</h2>
+            <h2 style={{ flex: 1, margin: 0 }}>Recent Invoices &amp; Quotations</h2>
             <select style={{ width: 'auto' }} value={filterType} onChange={(e) => setFilterType(e.target.value)}>
               <option value="all">All documents</option>
               <option value="invoice">Invoices only</option>
@@ -356,7 +430,7 @@ export default function POS({ user }) {
                               <option value="card">Card</option>
                               <option value="credit">Credit</option>
                             </select>
-                            <button className="btn sm" disabled={busy} onClick={() => convertQuotation(s)}>Convert to Invoice</button>
+                            <button className="btn sm" disabled={busy} onClick={() => convertQuotation(s)}>Convert</button>
                           </>
                         )}
                       </div>

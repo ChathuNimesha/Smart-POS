@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, money } from '../api';
+import { toast } from '../components/Toast.jsx';
 
 const blankP = {
   name: '', category: '', unit: 'pcs', cost_price: '', sell_price: '',
@@ -106,7 +107,7 @@ export default function Inventory({ user }) {
   const run = async (fn) => {
     setErr(''); setOk('');
     try { await fn(); loadCore(); }
-    catch (e) { setErr(e.message); }
+    catch (e) { setErr(e.message); toast.error(e.message); }
   };
 
   const saveProduct = () => run(async () => {
@@ -720,10 +721,17 @@ export default function Inventory({ user }) {
                           <td className="num">{s.product_count}</td>
                           <td className="num">{s.lead_time_days}d / <b>{s.avg_actual_lead_days !== null ? `${s.avg_actual_lead_days}d` : '—'}</b></td>
                           <td className="num">{s.received_pos} / {s.total_pos}</td>
-                          <td className="num">
-                            {s.on_time_pct !== null
-                              ? <span className={`tag ${s.on_time_pct >= 80 ? 'green' : 'amber'}`}>{s.on_time_pct}%</span>
-                              : '—'}
+                          <td style={{ minWidth: 115 }}>
+                            {s.on_time_pct !== null ? (
+                              <>
+                                <div className="row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+                                  <span className={`tag ${s.on_time_pct >= 80 ? 'green' : 'amber'}`}>{s.on_time_pct}%</span>
+                                </div>
+                                <div className="meter-track">
+                                  <div className={`meter-fill ${s.on_time_pct >= 80 ? 'ok' : 'warn'}`} style={{ width: `${s.on_time_pct}%` }} />
+                                </div>
+                              </>
+                            ) : '—'}
                           </td>
                           <td className="num">{money(s.total_spend)}</td>
                           <td>
