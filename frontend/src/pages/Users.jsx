@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import PasswordInput from '../components/PasswordInput.jsx';
 
 const blank = { name: '', email: '', password: '', role: 'cashier' };
 
@@ -87,7 +88,9 @@ export default function Users({ user }) {
           <div className="card" style={{ marginTop: 12 }}>
             <h3>Reset password for user #{resetId}</h3>
             <div className="row">
-              <input type="password" placeholder="New password (8+ chars)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ flex: 1 }} />
+              <div style={{ flex: 1 }}>
+                <PasswordInput placeholder="New password (8+ chars)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" />
+              </div>
               <button className="btn sm" onClick={resetPw}>Save password</button>
               <button className="btn alt sm" onClick={() => setResetId(null)}>Cancel</button>
             </div>
@@ -106,7 +109,8 @@ export default function Users({ user }) {
           <option value="manager">Manager</option>
           <option value="admin">Admin</option>
         </select>
-        <label>Password (8+ chars)</label><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        <label>Password (8+ chars)</label>
+        <PasswordInput value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" />
         <p><button className="btn" onClick={createUser}>Create account</button></p>
       </div>
     </div>

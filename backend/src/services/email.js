@@ -117,4 +117,25 @@ async function sendEmail({ customerId, type, subject, html, saleId = null, campa
   }
 }
 
-module.exports = { sendEmail, wrapEmailHtml, buildDocumentEmail };
+async function sendPasswordResetEmail({ toEmail, name, code }) {
+  const html = wrapEmailHtml({
+    title: 'Password Reset Code',
+    subtitle: 'Smart POS Account Security',
+    bodyHtml: `
+      <p>Hello ${esc(name || 'User')},</p>
+      <p>Use the 6-digit verification code below to reset your Smart POS password. This code expires in <b>15 minutes</b>.</p>
+      <div style="margin:18px 0;padding:14px;background:#f8f9fb;border:1px dashed #d9480f;border-radius:8px;text-align:center;font-size:26px;font-weight:700;letter-spacing:6px;color:#1c2733;">
+        ${esc(code)}
+      </div>
+      <p style="color:#6b7785;font-size:13px;">If you did not request a password reset, you can safely ignore this email.</p>
+    `,
+  });
+  await transport.sendMail({
+    from: process.env.MAIL_FROM || `${company.name} <${company.email}>`,
+    to: toEmail,
+    subject: 'Smart POS — Password Reset Verification Code',
+    html,
+  });
+}
+
+module.exports = { sendEmail, wrapEmailHtml, buildDocumentEmail, sendPasswordResetEmail };

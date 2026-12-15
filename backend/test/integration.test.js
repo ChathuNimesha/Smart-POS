@@ -10,6 +10,7 @@ let baseUrl;
 let token;
 
 const created = {
+  userIds: [],
   supplierIds: [],
   productIds: [],
   customerIds: [],
@@ -91,6 +92,11 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
         const ph = created.templateIds.map(() => '?').join(',');
         await pool.query(`DELETE FROM email_templates WHERE id IN (${ph})`, created.templateIds);
       }
+      if (created.userIds.length) {
+        const ph = created.userIds.map(() => '?').join(',');
+        await pool.query(`DELETE FROM password_resets WHERE user_id IN (${ph})`, created.userIds);
+        await pool.query(`DELETE FROM users WHERE id IN (${ph})`, created.userIds);
+      }
     } finally {
       server.close();
       await pool.end();
@@ -117,6 +123,37 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   const usersRes = await req('/users');
   assert.strictEqual(usersRes.status, 200);
   assert.ok(Array.isArray(usersRes.data) && usersRes.data.length >= 1);
+
+  // 1b. Forgot-password & reset-password flow on a temporary user
+  const tempEmail = `reset-test-${Date.now()}@example.com`;
+  const reg = await req('/auth/register', {
+    method: 'POST',
+    body: { name: 'Reset Test User', email: tempEmail, password: 'OldPassword123', role: 'cashier' },
+  });
+  assert.strictEqual(reg.status, 201);
+  created.userIds.push(reg.data.id);
+
+  const forgot = await req('/auth/forgot-password', {
+    method: 'POST',
+    auth: false,
+    body: { email: tempEmail },
+  });
+  assert.strictEqual(forgot.status, 200);
+  assert.match(forgot.data.dev_code, /^\d{6}$/);
+
+  const reset = await req('/auth/reset-password', {
+    method: 'POST',
+    auth: false,
+    body: { email: tempEmail, code: forgot.data.dev_code, new_password: 'NewPassword123' },
+  });
+  assert.strictEqual(reset.status, 200);
+
+  const loginNew = await req('/auth/login', {
+    method: 'POST',
+    auth: false,
+    body: { email: tempEmail, password: 'NewPassword123' },
+  });
+  assert.strictEqual(loginNew.status, 200);
 
   // 2. Supplier + Product + Price history
   const sup = await req('/suppliers', {

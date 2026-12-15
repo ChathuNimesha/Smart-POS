@@ -12,6 +12,9 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: 10,
+  connectTimeout: 20000,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 10000,
   // MySQL 8 caching_sha2_password on non-TLS localhost needs public key retrieval
   allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL
     ? process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true'

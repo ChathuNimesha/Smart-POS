@@ -9,11 +9,33 @@ async function columnExists(table, column) {
   return row.c > 0;
 }
 
+async function indexExists(table, indexName) {
+  const [[row]] = await pool.query(
+    `SELECT COUNT(*) AS c FROM information_schema.statistics
+     WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`,
+    [table, indexName]
+  );
+  return row.c > 0;
+}
+
 /**
  * Idempotently upgrades an existing database to the latest schema additions
- * (payments, price_history, paid_amount, inspection_due alerts, PO/sale notes).
+ * (payments, price_history, password_resets, paid_amount, inspection_due alerts, PO/sale notes, indexes).
  */
 async function ensureSchema() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      token_hash VARCHAR(64) NOT NULL,
+      expires_at DATETIME NOT NULL,
+      used_at DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      INDEX idx_reset_user (user_id, expires_at)
+    )
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS payments (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -57,7 +79,6 @@ async function ensureSchema() {
     await pool.query(`ALTER TABLE purchase_orders ADD COLUMN notes VARCHAR(255) NULL AFTER status`);
   }
 
-  // Ensure inspection_due is present in alerts.type ENUM
   const [[col]] = await pool.query(
     `SELECT COLUMN_TYPE AS t FROM information_schema.columns
      WHERE table_schema = DATABASE() AND table_name = 'alerts' AND column_name = 'type'`
@@ -68,7 +89,19 @@ async function ensureSchema() {
     );
   }
 
-  // Seed default nice promotional email templates if none exist yet
+  if (!(await indexExists('sales', 'idx_sales_type_created'))) {
+    await pool.query('CREATE INDEX idx_sales_type_created ON sales (type, created_at)');
+  }
+  if (!(await indexExists('sales', 'idx_sales_cust_status'))) {
+    await pool.query('CREATE INDEX idx_sales_cust_status ON sales (customer_id, payment_status)');
+  }
+  if (!(await indexExists('stock_movements', 'idx_movements_prod_created'))) {
+    await pool.query('CREATE INDEX idx_movements_prod_created ON stock_movements (product_id, created_at)');
+  }
+  if (!(await indexExists('email_log', 'idx_email_log_camp_status'))) {
+    await pool.query('CREATE INDEX idx_email_log_camp_status ON email_log (campaign_id, status)');
+  }
+
   const [[{ tplCount }]] = await pool.query('SELECT COUNT(*) AS tplCount FROM email_templates');
   if (tplCount === 0) {
     await pool.query(
@@ -81,4 +114,3 @@ async function ensureSchema() {
 }
 
 module.exports = { ensureSchema };
-

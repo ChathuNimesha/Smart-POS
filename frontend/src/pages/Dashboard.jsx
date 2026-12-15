@@ -139,7 +139,20 @@ export default function Dashboard() {
       </div>
       {err && <div className="err" role="alert">{err}</div>}
       {paymentMessage && <div className="okmsg" role="status">{paymentMessage}</div>}
-      {loading && <p className="muted">Loading dashboard…</p>}
+      {loading && (
+        <div className="fade-in">
+          <div className="grid">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div className="card kpi-card" key={i}>
+                <div className="skeleton sk-sm" style={{ width: '50%' }} />
+                <div className="skeleton sk-lg" style={{ width: '75%', marginTop: 10 }} />
+                <div className="skeleton sk-sm" style={{ width: '60%', marginTop: 8 }} />
+              </div>
+            ))}
+          </div>
+          <div className="card"><div className="skeleton sk-block" /></div>
+        </div>
+      )}
       {!loading && data && (
         <>
           <div className="grid">
@@ -151,7 +164,7 @@ export default function Dashboard() {
               ['Stock valuation', money(data.inventory_value?.cost || 0), `Retail ${money(data.inventory_value?.retail || 0)}`],
               ['Open alerts', data.open_alerts, `${data.open_quotations || 0} open quotations`],
             ].map(([title, value, detail]) => (
-              <div className="card" key={title}>
+              <div className="card kpi-card" key={title}>
                 <div className="muted">{title}</div>
                 <div className="stat">{value}</div>
                 <div className="muted">{detail}</div>

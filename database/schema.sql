@@ -230,3 +230,14 @@ CREATE TABLE price_history (
   FOREIGN KEY (product_id) REFERENCES products(id),
   FOREIGN KEY (changed_by) REFERENCES users(id)
 );
+
+CREATE TABLE password_resets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  token_hash VARCHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  INDEX idx_reset_user (user_id, expires_at)
+);

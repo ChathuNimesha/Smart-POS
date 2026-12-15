@@ -1,77 +1,54 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { api, setToken, setUnauthorizedHandler } from './api';
-import Dashboard from './pages/Dashboard.jsx';
-import POS from './pages/POS.jsx';
-import Customers from './pages/Customers.jsx';
-import Inventory from './pages/Inventory.jsx';
-import Alerts from './pages/Alerts.jsx';
-import Forecast from './pages/Forecast.jsx';
-import Promotions from './pages/Promotions.jsx';
-import Assistant from './pages/Assistant.jsx';
-import Users from './pages/Users.jsx';
+import Login from './components/Login.jsx';
+
+const loadDashboard = () => import('./pages/Dashboard.jsx');
+const loadPOS = () => import('./pages/POS.jsx');
+const loadCustomers = () => import('./pages/Customers.jsx');
+const loadInventory = () => import('./pages/Inventory.jsx');
+const loadAlerts = () => import('./pages/Alerts.jsx');
+const loadForecast = () => import('./pages/Forecast.jsx');
+const loadPromotions = () => import('./pages/Promotions.jsx');
+const loadAssistant = () => import('./pages/Assistant.jsx');
+const loadUsers = () => import('./pages/Users.jsx');
+
+const Dashboard = lazy(loadDashboard);
+const POS = lazy(loadPOS);
+const Customers = lazy(loadCustomers);
+const Inventory = lazy(loadInventory);
+const Alerts = lazy(loadAlerts);
+const Forecast = lazy(loadForecast);
+const Promotions = lazy(loadPromotions);
+const Assistant = lazy(loadAssistant);
+const Users = lazy(loadUsers);
 
 const PAGES = [
-  ['Dashboard', Dashboard, ['admin', 'manager']],
-  ['POS', POS, ['admin', 'manager', 'cashier']],
-  ['Customers', Customers, ['admin', 'manager', 'cashier']],
-  ['Inventory', Inventory, ['admin', 'manager', 'storekeeper']],
-  ['Alerts', Alerts, ['admin', 'manager', 'storekeeper']],
-  ['Forecast', Forecast, ['admin', 'manager', 'storekeeper']],
-  ['Promotions', Promotions, ['admin', 'manager']],
-  ['AI Assistant', Assistant, ['admin', 'manager']],
-  ['Users', Users, ['admin']],
+  ['Dashboard', Dashboard, ['admin', 'manager'], loadDashboard],
+  ['POS', POS, ['admin', 'manager', 'cashier'], loadPOS],
+  ['Customers', Customers, ['admin', 'manager', 'cashier'], loadCustomers],
+  ['Inventory', Inventory, ['admin', 'manager', 'storekeeper'], loadInventory],
+  ['Alerts', Alerts, ['admin', 'manager', 'storekeeper'], loadAlerts],
+  ['Forecast', Forecast, ['admin', 'manager', 'storekeeper'], loadForecast],
+  ['Promotions', Promotions, ['admin', 'manager'], loadPromotions],
+  ['AI Assistant', Assistant, ['admin', 'manager'], loadAssistant],
+  ['Users', Users, ['admin'], loadUsers],
 ];
 
-function Login({ onLogin }) {
-  const [f, setF] = useState({ email: '', password: '', name: '' });
-  const [mode, setMode] = useState('login');
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const go = async () => {
-    setErr('');
-    setBusy(true);
-    try {
-      if (mode === 'register') await api('/auth/register', { method: 'POST', body: f });
-      const d = await api('/auth/login', { method: 'POST', body: f });
-      setToken(d.token);
-      localStorage.setItem('user', JSON.stringify(d.user));
-      onLogin(d.user);
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-
+function PageSkeleton() {
   return (
-    <div className="card login">
-      <h2>Smart POS <b style={{ color: 'var(--brand)' }}>& Inventory</b></h2>
-      <p className="muted">Safety equipment POS, FEFO stock & AI assistant</p>
-      {mode === 'register' && (
-        <>
-          <label>Name</label>
-          <input value={f.name} onChange={set('name')} />
-        </>
-      )}
-      <label>Email</label>
-      <input value={f.email} onChange={set('email')} />
-      <label>Password</label>
-      <input
-        type="password"
-        value={f.password}
-        onChange={set('password')}
-        onKeyDown={(e) => e.key === 'Enter' && go()}
-      />
-      {err && <div className="err">{err}</div>}
-      <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn" disabled={busy} onClick={go}>
-          {busy ? 'Please wait…' : mode === 'login' ? 'Log in' : 'Create first admin'}
-        </button>
-        <button className="btn alt" disabled={busy} onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
-          {mode === 'login' ? 'First-time setup' : 'Back'}
-        </button>
+    <div className="fade-in">
+      <div className="grid">
+        {[1, 2, 3, 4].map((i) => (
+          <div className="card" key={i}>
+            <div className="skeleton sk-sm" style={{ width: '45%' }} />
+            <div className="skeleton sk-lg" style={{ width: '70%', marginTop: 10 }} />
+            <div className="skeleton sk-sm" style={{ width: '55%', marginTop: 8 }} />
+          </div>
+        ))}
+      </div>
+      <div className="card">
+        <div className="skeleton sk-md" style={{ width: '30%', marginBottom: 14 }} />
+        <div className="skeleton sk-block" />
       </div>
     </div>
   );
@@ -107,21 +84,37 @@ export default function App() {
 
   return (
     <>
-      <header>
-        <strong>Smart <b>POS</b></strong>
-        <nav>
-          {allowed.map(([n]) => (
-            <button key={n} className={n === name ? 'on' : ''} onClick={() => setPage(n)}>
+      <header className="topbar">
+        <div className="brand-mark">
+          <span className="brand-dot" />
+          <strong>Smart <b>POS</b></strong>
+        </div>
+        <nav aria-label="Main navigation">
+          {allowed.map(([n, , , preload]) => (
+            <button
+              key={n}
+              className={n === name ? 'on' : ''}
+              onMouseEnter={() => preload()}
+              onFocus={() => preload()}
+              onClick={() => setPage(n)}
+            >
               {n}
             </button>
           ))}
         </nav>
-        <span className="muted" style={{ color: '#cfd8e3' }}>
-          {user.name} ({user.role})
-        </span>
-        <button className="btn alt sm" onClick={logout}>Log out</button>
+        <div className="user-pill">
+          <span className="user-name">{user.name}</span>
+          <span className="role-chip">{user.role}</span>
+        </div>
+        <button className="btn alt sm logout-btn" onClick={logout}>Log out</button>
       </header>
-      <main><Page user={user} /></main>
+      <main>
+        <Suspense fallback={<PageSkeleton />}>
+          <div key={name} className="page-enter">
+            <Page user={user} />
+          </div>
+        </Suspense>
+      </main>
     </>
   );
 }
