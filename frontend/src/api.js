@@ -13,20 +13,33 @@ export const setUnauthorizedHandler = (fn) => {
 };
 
 export async function api(path, { method = 'GET', body, raw } = {}) {
-  const r = await fetch(API_BASE + path, {
-    method,
-    headers: {
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: 'Bearer ' + token } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let r;
+  try {
+    r = await fetch(API_BASE + path, {
+      method,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error(`Cannot reach backend API (${API_BASE}). Verify the server is running and environment variables are set.`);
+  }
+
   if (r.status === 401 && onUnauthorized && !path.startsWith('/auth/login')) {
     onUnauthorized();
   }
   if (raw) return r;
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'Request failed');
+
+  const text = await r.text();
+  let d = {};
+  try {
+    d = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(r.ok ? 'Invalid JSON response from server' : `Backend returned HTTP ${r.status}`);
+  }
+  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
   return d;
 }
 
