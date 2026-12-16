@@ -4,7 +4,7 @@ const pool = require('../db');
 const { auth, role } = require('../middleware/auth');
 const { asyncHandler, parseId } = require('../utils/http');
 
-const ROLES = ['admin', 'manager', 'cashier', 'storekeeper'];
+const ROLES = ['admin', 'manager', 'cashier', 'storekeeper', 'purchasing', 'finance'];
 
 router.use(auth, role('admin'));
 

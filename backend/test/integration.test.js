@@ -37,7 +37,7 @@ async function req(path, { method = 'GET', body, auth = true } = {}) {
   return { status: res.status, data, headers: res.headers };
 }
 
-test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO sales, partial payments, reports)', async (t) => {
+test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FIFO sales, partial payments, reports)', async (t) => {
   await ensureSchema();
   server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -94,9 +94,11 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
       }
       if (created.userIds.length) {
         const ph = created.userIds.map(() => '?').join(',');
+        await pool.query('UPDATE invoice_templates SET updated_by=NULL WHERE updated_by IN (' + ph + ')', created.userIds);
         await pool.query(`DELETE FROM password_resets WHERE user_id IN (${ph})`, created.userIds);
         await pool.query(`DELETE FROM users WHERE id IN (${ph})`, created.userIds);
       }
+      await pool.query('DELETE FROM invoice_templates WHERE id=1');
     } finally {
       server.close();
       await pool.end();
@@ -115,6 +117,7 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   });
   assert.strictEqual(login.status, 200);
   token = login.data.token;
+  const adminToken = token;
 
   const me = await req('/auth/me');
   assert.strictEqual(me.status, 200);
@@ -132,6 +135,43 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   });
   assert.strictEqual(reg.status, 201);
   created.userIds.push(reg.data.id);
+
+  const purchasingEmail = `purchasing-${Date.now()}@example.com`;
+  const purchasingUser = await req('/auth/register', {
+    method: 'POST',
+    body: { name: 'Purchasing Test User', email: purchasingEmail, password: 'Purchasing123', role: 'purchasing' },
+  });
+  assert.strictEqual(purchasingUser.status, 201);
+  created.userIds.push(purchasingUser.data.id);
+
+  const financeEmail = `finance-${Date.now()}@example.com`;
+  const financeUser = await req('/auth/register', {
+    method: 'POST',
+    body: { name: 'Finance Test User', email: financeEmail, password: 'FinanceUser123', role: 'finance' },
+  });
+  assert.strictEqual(financeUser.status, 201);
+  created.userIds.push(financeUser.data.id);
+  const financeLogin = await req('/auth/login', {
+    method: 'POST',
+    auth: false,
+    body: { email: financeEmail, password: 'FinanceUser123' },
+  });
+  assert.strictEqual(financeLogin.status, 200);
+  token = financeLogin.data.token;
+  const templateResponse = await req('/invoice-template');
+  assert.strictEqual(templateResponse.status, 200);
+  assert.ok(templateResponse.data.template.length > 10);
+  const changedTemplate = templateResponse.data.template.map((field) =>
+    field.id === 'footer' ? { ...field, text: 'Finance-approved invoice footer' } : field
+  );
+  const templateSave = await req('/invoice-template', { method: 'PUT', body: { template: changedTemplate } });
+  assert.strictEqual(templateSave.status, 200);
+  assert.strictEqual(templateSave.data.template.find((field) => field.id === 'footer').text, 'Finance-approved invoice footer');
+  const invalidTemplate = await req('/invoice-template', { method: 'PUT', body: { template: [] } });
+  assert.strictEqual(invalidTemplate.status, 400);
+  const financePoAccess = await req('/purchase-orders');
+  assert.strictEqual(financePoAccess.status, 403);
+  token = adminToken;
 
   const forgot = await req('/auth/forgot-password', {
     method: 'POST',
@@ -209,6 +249,35 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   assert.strictEqual(po.status, 201);
   created.poIds.push(po.data.id);
 
+  const purchasingLogin = await req('/auth/login', {
+    method: 'POST',
+    auth: false,
+    body: { email: purchasingEmail, password: 'Purchasing123' },
+  });
+  assert.strictEqual(purchasingLogin.status, 200);
+  token = purchasingLogin.data.token;
+  const purchasingOrders = await req('/purchase-orders');
+  assert.strictEqual(purchasingOrders.status, 200);
+  const purchasingPdf = await req(`/purchase-orders/${po.data.id}.pdf`);
+  assert.strictEqual(purchasingPdf.status, 200);
+  assert.ok(String(purchasingPdf.data).startsWith('%PDF-'));
+  const purchasingStatusUpdate = await req(`/purchase-orders/${po.data.id}/status`, {
+    method: 'POST',
+    body: { status: 'sent' },
+  });
+  assert.strictEqual(purchasingStatusUpdate.status, 403);
+  const purchasingCreate = await req('/purchase-orders', {
+    method: 'POST',
+    body: {
+      supplier_id: sup.data.id,
+      status: 'draft',
+      items: [{ product_id: prod.data.id, quantity: 1, unit_cost: 12 }],
+    },
+  });
+  assert.strictEqual(purchasingCreate.status, 201);
+  created.poIds.push(purchasingCreate.data.id);
+  token = adminToken;
+
   // GRN without expiry or period must be rejected
   const badGrn = await req('/stock/grn', {
     method: 'POST',
@@ -243,7 +312,7 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   assert.strictEqual(cust.status, 201);
   created.customerIds.push(cust.data.id);
 
-  // 5. Quotation (UNQU_xxxx) -> Convert to Credit Invoice (UNIN_xxxx) -> Partial & Full Payment
+  // 5. Quotation (UNQU_xxxx) -> Convert to Credit Invoice (UISxxxx) -> Partial & Full Payment
   const quo = await req('/sales', {
     method: 'POST',
     body: {
@@ -262,7 +331,7 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
     body: { payment_method: 'credit' },
   });
   assert.strictEqual(conv.status, 200);
-  assert.match(conv.data.invoice_no, /^UNIN_\d{4,}$/);
+  assert.match(conv.data.invoice_no, /^UIS\d{4,}$/);
   assert.strictEqual(conv.data.payment_status, 'unpaid');
   assert.strictEqual(conv.data.total, 60);
 
@@ -281,24 +350,52 @@ test('full end-to-end API workflow (auth, suppliers, PO, GRN, quotations, FEFO s
   // Partial payment (25) then remaining (35)
   const part1 = await req(`/sales/${quo.data.sale_id}/mark-paid`, {
     method: 'POST',
-    body: { payment_method: 'cash', amount: 25 },
+    body: { payment_method: 'cash', amount: 25, payment_date: new Date().toISOString().slice(0, 10) },
   });
   assert.strictEqual(part1.status, 200);
   assert.strictEqual(part1.data.payment_status, 'partial');
   assert.strictEqual(part1.data.remaining_balance, 35);
 
+  const cardPayment = await req(`/sales/${quo.data.sale_id}/mark-paid`, {
+    method: 'POST',
+    body: { payment_method: 'card', payment_date: new Date().toISOString().slice(0, 10) },
+  });
+  assert.strictEqual(cardPayment.status, 400);
+
+  const missingPaymentDate = await req(`/sales/${quo.data.sale_id}/mark-paid`, {
+    method: 'POST',
+    body: { payment_method: 'cash' },
+  });
+  assert.strictEqual(missingPaymentDate.status, 400);
+
   const part2 = await req(`/sales/${quo.data.sale_id}/mark-paid`, {
     method: 'POST',
-    body: { payment_method: 'card' },
+    body: { payment_method: 'cash', payment_date: new Date().toISOString().slice(0, 10) },
   });
   assert.strictEqual(part2.status, 200);
   assert.strictEqual(part2.data.payment_status, 'paid');
   assert.strictEqual(part2.data.remaining_balance, 0);
+  const storedPaymentDates = await pool.query(
+    'SELECT payment_date FROM payments WHERE sale_id=? ORDER BY id',
+    [quo.data.sale_id]
+  );
+  assert.ok(storedPaymentDates[0].every((payment) => payment.payment_date));
 
   // 6. PDF Invoice & Write-off & Movements & Reports
   const pdf = await req(`/invoices/${quo.data.sale_id}.pdf`);
   assert.strictEqual(pdf.status, 200);
   assert.ok(String(pdf.data).startsWith('%PDF-'));
+
+  token = financeLogin.data.token;
+  const financeInvoices = await req('/sales?type=invoice');
+  assert.strictEqual(financeInvoices.status, 200);
+  assert.ok(financeInvoices.data.some((invoice) => invoice.id === quo.data.sale_id));
+  const financeInvoicePdf = await req(`/invoices/${quo.data.sale_id}.pdf`);
+  assert.strictEqual(financeInvoicePdf.status, 200);
+  assert.ok(String(financeInvoicePdf.data).startsWith('%PDF-'));
+  const financeCannotCreateSale = await req('/sales', { method: 'POST', body: {} });
+  assert.strictEqual(financeCannotCreateSale.status, 403);
+  token = adminToken;
 
   const writeOff = await req('/stock/write-off', {
     method: 'POST',

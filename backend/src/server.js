@@ -43,6 +43,7 @@ app.use('/api/purchase-orders', require('./routes/purchaseOrders'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/stock', require('./routes/stock'));
 app.use('/api/sales', require('./routes/sales'));
+app.use('/api/invoice-template', require('./routes/invoiceTemplate'));
 app.use('/api/alerts', require('./routes/alerts'));
 app.use('/api/promotions', require('./routes/promotions'));
 app.use('/api/forecast', require('./routes/forecast'));

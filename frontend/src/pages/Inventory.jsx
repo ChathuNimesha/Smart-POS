@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, money } from '../api';
+import { api, money, openPdf } from '../api';
 import { toast } from '../components/Toast.jsx';
 
 const blankP = {
@@ -182,7 +182,7 @@ export default function Inventory({ user }) {
   const receiveDirect = () => run(async () => {
     await api('/stock/grn', { method: 'POST', body: { items: [buildGrnItemPayload(g)] } });
     setG(blankG);
-    setOk('Stock received (FEFO batch created with expiry)');
+    setOk('Stock received (FIFO batch created with expiry)');
   });
 
   const receivePo = () => run(async () => {
@@ -325,7 +325,7 @@ export default function Inventory({ user }) {
                   Supplier: <b>{sel.product.supplier_name || 'None'}</b> · Reorder level: <b>{sel.product.reorder_level}</b> · Sell: <b>{money(sel.product.sell_price)}</b>
                 </div>
 
-                <h3>Batch Availability (FEFO)</h3>
+                <h3>Batch Availability (FIFO)</h3>
                 <div className="table-scroll" style={{ marginBottom: 14 }}>
                   <table>
                     <thead><tr><th>Batch</th><th className="num">Rem / Rec</th><th>Expiry</th><th>Status</th></tr></thead>
@@ -509,7 +509,7 @@ export default function Inventory({ user }) {
           </div>
 
           <div className="card">
-            <h2>Batches (FEFO order)</h2>
+            <h2>Batches (FIFO order)</h2>
             <div className="table-scroll">
               <table>
                 <thead><tr><th>SKU</th><th>Product</th><th>Batch</th><th>Serial</th><th className="num">Remaining</th><th>Expiry</th><th>Inspection due</th></tr></thead>
@@ -647,6 +647,7 @@ export default function Inventory({ user }) {
                       <td className="num">{money(po.total_cost)}</td>
                       <td>
                         <div className="row">
+                          <button className="btn alt sm" onClick={() => openPdf(`/purchase-orders/${po.id}.pdf`).catch((e) => setErr(e.message))}>PDF</button>
                           {po.status === 'draft' && <button className="btn alt sm" onClick={() => updatePoStatus(po.id, 'sent')}>Mark sent</button>}
                           {['draft', 'sent'].includes(po.status) && (
                             <>

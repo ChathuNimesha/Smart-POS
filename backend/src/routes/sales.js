@@ -2,7 +2,7 @@ const router = require('express').Router();
 const pool = require('../db');
 const { auth, role } = require('../middleware/auth');
 const { sendEmail, buildDocumentEmail } = require('../services/email');
-const { allocateFefo } = require('../services/fefo');
+const { allocateFifo } = require('../services/fifo');
 const {
   mergeSaleItems,
   computeTotals,
@@ -17,12 +17,11 @@ const DISCOUNT_REVIEW_PCT = 10;
 const DOC_NO_LOCK = 'smart_pos_doc_no_sequence';
 
 async function getNextDocumentNo(conn, type = 'invoice') {
-  const prefix = type === 'quotation' ? 'UNQU_' : 'UNIN_';
-  const regex = type === 'quotation' ? '^UNQU_[0-9]+$' : '^UNIN_[0-9]+$';
+  const regex = type === 'quotation' ? '^UNQU_[0-9]+$' : '^UIS[0-9]+$';
   const [[row]] = await conn.query(
-    `SELECT MAX(CAST(SUBSTRING(invoice_no, 6) AS UNSIGNED)) AS last_number
+    `SELECT MAX(CAST(SUBSTRING(invoice_no, ?) AS UNSIGNED)) AS last_number
      FROM sales WHERE invoice_no REGEXP ?`,
-    [regex]
+    [type === 'quotation' ? 6 : 4, regex]
   );
   return formatDocumentNo(type, row.last_number || 0);
 }
@@ -48,10 +47,10 @@ async function allocateStockForSale(conn, mergedItems) {
     const [batches] = await conn.query(
       `SELECT * FROM stock_batches WHERE product_id=? AND quantity_remaining>0
        AND (expiry_date IS NULL OR expiry_date>=CURDATE())
-       ORDER BY expiry_date IS NULL, expiry_date, received_at FOR UPDATE`,
+       ORDER BY received_at, id FOR UPDATE`,
       [p.id]
     );
-    const { allocations, shortfall } = allocateFefo(batches, it.quantity);
+    const { allocations, shortfall } = allocateFifo(batches, it.quantity);
     if (shortfall > 0) throw new Error(`Insufficient non-expired stock for ${p.name}`);
     allocations.forEach((a) =>
       lines.push({ product_id: p.id, batch_id: a.batch_id, quantity: a.quantity, unit_price: p.sell_price })
@@ -109,7 +108,7 @@ router.post('/', role('admin', 'manager', 'cashier'), asyncHandler(async (req, r
   } = req.body;
 
   if (!['invoice', 'quotation'].includes(type)) return res.status(400).json({ error: 'Invalid sale type' });
-  if (!['cash', 'card', 'credit'].includes(payment_method)) return res.status(400).json({ error: 'Invalid payment method' });
+  if (!['cash', 'credit'].includes(payment_method)) return res.status(400).json({ error: 'Payment method must be cash or credit' });
 
   let mergedItems;
   try { mergedItems = mergeSaleItems(items); }
@@ -289,12 +288,12 @@ router.get('/:id', asyncHandler(async (req, res) => {
   res.json({ ...sale, items, payments });
 }));
 
-// Convert a quotation into a live UNIN_xxxx invoice (allocating FEFO stock atomically)
+// Convert a quotation into a live UISxxxx invoice (allocating FIFO stock atomically)
 router.post('/:id/convert', role('admin', 'manager', 'cashier'), asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'quotation id');
   const paymentMethod = req.body.payment_method || 'cash';
-  if (!['cash', 'card', 'credit'].includes(paymentMethod)) {
-    return res.status(400).json({ error: 'Invalid payment method' });
+  if (!['cash', 'credit'].includes(paymentMethod)) {
+    return res.status(400).json({ error: 'Payment method must be cash or credit' });
   }
 
   const conn = await pool.getConnection();
@@ -392,9 +391,14 @@ router.post('/:id/convert', role('admin', 'manager', 'cashier'), asyncHandler(as
 // Record full or partial payment against an invoice
 router.post('/:id/mark-paid', role('admin', 'manager', 'cashier'), asyncHandler(async (req, res) => {
   const saleId = parseId(req.params.id, 'invoice id');
-  const { payment_method: paymentMethod, amount: rawAmount, reference = null } = req.body;
-  if (!['cash', 'card', 'bank_transfer'].includes(paymentMethod)) {
-    return res.status(400).json({ error: 'Choose cash, card, or bank_transfer as the payment method' });
+  const { payment_method: paymentMethod, amount: rawAmount, reference = null, payment_date: paymentDate } = req.body;
+  if (!['cash', 'credit'].includes(paymentMethod)) {
+    return res.status(400).json({ error: 'Payment method must be cash or credit' });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(paymentDate || '')) ||
+      Number.isNaN(Date.parse(`${paymentDate}T00:00:00Z`)) ||
+      new Date(`${paymentDate}T00:00:00Z`).toISOString().slice(0, 10) !== paymentDate) {
+    return res.status(400).json({ error: 'A valid payment_date (YYYY-MM-DD) is required' });
   }
 
   const conn = await pool.getConnection();
@@ -423,12 +427,12 @@ router.post('/:id/mark-paid', role('admin', 'manager', 'cashier'), asyncHandler(
     const nextStatus = nextPaid >= Number(sale.total) - 0.005 ? 'paid' : 'partial';
 
     await conn.query(
-      'INSERT INTO payments (sale_id, amount, method, reference, received_by) VALUES (?,?,?,?,?)',
-      [saleId, +payAmount.toFixed(2), paymentMethod, reference ? String(reference).slice(0, 100) : null, req.user.id]
+      'INSERT INTO payments (sale_id, amount, method, reference, payment_date, received_by) VALUES (?,?,?,?,?,?)',
+      [saleId, +payAmount.toFixed(2), paymentMethod, reference ? String(reference).slice(0, 100) : null, paymentDate, req.user.id]
     );
     await conn.query(
       'UPDATE sales SET paid_amount=?, payment_status=?, payment_method=? WHERE id=?',
-      [nextPaid, nextStatus, paymentMethod === 'bank_transfer' ? 'card' : paymentMethod, saleId]
+      [nextPaid, nextStatus, paymentMethod, saleId]
     );
 
     await conn.commit();

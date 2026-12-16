@@ -51,16 +51,16 @@ test('checkCreditLimit blocks credit sales exceeding customer limit', () => {
   assert.strictEqual(blocked.projected, 1001);
 });
 
-test('formatDocumentNo produces sequential UNIN_ and UNQU_ codes', () => {
-  assert.strictEqual(formatDocumentNo('invoice', 0), 'UNIN_0001');
-  assert.strictEqual(formatDocumentNo('invoice', 41), 'UNIN_0042');
+test('formatDocumentNo produces sequential UIS and UNQU_ codes', () => {
+  assert.strictEqual(formatDocumentNo('invoice', 0), 'UIS0001');
+  assert.strictEqual(formatDocumentNo('invoice', 41), 'UIS0042');
   assert.strictEqual(formatDocumentNo('quotation', 0), 'UNQU_0001');
 });
 
 test('generateDocumentNo produces unique prefixed IDs', () => {
-  const a = generateDocumentNo('UNIN_');
+  const a = generateDocumentNo('UIS');
   const b = generateDocumentNo('UNQU_');
-  assert.match(a, /^UNIN_[A-F0-9]{6}$/);
+  assert.match(a, /^UIS[A-F0-9]{6}$/);
   assert.match(b, /^UNQU_[A-F0-9]{6}$/);
   assert.notStrictEqual(a, b);
 });

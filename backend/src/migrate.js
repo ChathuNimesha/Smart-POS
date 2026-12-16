@@ -20,7 +20,7 @@ async function indexExists(table, indexName) {
 
 /**
  * Idempotently upgrades an existing database to the latest schema additions
- * (payments, price_history, password_resets, paid_amount, inspection_due alerts, PO/sale notes, indexes).
+ * (payments, purchasing/finance roles, invoice templates, price_history, password_resets, paid_amount, alerts, notes, indexes).
  */
 async function ensureSchema() {
   await pool.query(`
@@ -41,14 +41,50 @@ async function ensureSchema() {
       id INT AUTO_INCREMENT PRIMARY KEY,
       sale_id INT NOT NULL,
       amount DECIMAL(12,2) NOT NULL,
-      method ENUM('cash','card','bank_transfer') NOT NULL,
+      method ENUM('cash','credit') NOT NULL,
       reference VARCHAR(100) NULL,
+      payment_date DATE NULL,
       received_by INT NULL,
       paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (sale_id) REFERENCES sales(id),
       FOREIGN KEY (received_by) REFERENCES users(id)
     )
   `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS invoice_templates (
+      id TINYINT PRIMARY KEY,
+      template JSON NOT NULL,
+      updated_by INT NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      FOREIGN KEY (updated_by) REFERENCES users(id)
+    )
+  `);
+
+  const [[roleCol]] = await pool.query(
+    `SELECT COLUMN_TYPE AS t FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'role'`
+  );
+  if (roleCol && (!String(roleCol.t).includes("'purchasing'") || !String(roleCol.t).includes("'finance'"))) {
+    await pool.query(
+      `ALTER TABLE users MODIFY COLUMN role ENUM('admin','manager','cashier','storekeeper','purchasing','finance') NOT NULL`
+    );
+  }
+
+  if (!(await columnExists('payments', 'payment_date'))) {
+    await pool.query('ALTER TABLE payments ADD COLUMN payment_date DATE NULL AFTER reference');
+    await pool.query('UPDATE payments SET payment_date = DATE(paid_at) WHERE payment_date IS NULL');
+  }
+
+  const [[paymentMethodCol]] = await pool.query(
+    `SELECT COLUMN_TYPE AS t FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name = 'payments' AND column_name = 'method'`
+  );
+  if (paymentMethodCol && !String(paymentMethodCol.t).includes("'credit'")) {
+    await pool.query(
+      `ALTER TABLE payments MODIFY COLUMN method ENUM('cash','card','bank_transfer','credit') NOT NULL`
+    );
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS price_history (
@@ -97,6 +133,9 @@ async function ensureSchema() {
   }
   if (!(await indexExists('stock_movements', 'idx_movements_prod_created'))) {
     await pool.query('CREATE INDEX idx_movements_prod_created ON stock_movements (product_id, created_at)');
+  }
+  if (!(await indexExists('stock_batches', 'idx_fifo'))) {
+    await pool.query('CREATE INDEX idx_fifo ON stock_batches (product_id, received_at)');
   }
   if (!(await indexExists('email_log', 'idx_email_log_camp_status'))) {
     await pool.query('CREATE INDEX idx_email_log_camp_status ON email_log (campaign_id, status)');

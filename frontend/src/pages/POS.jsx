@@ -266,14 +266,14 @@ export default function POS({ user }) {
                 {nextDocNo && <span className="muted">Next: <b>{nextDocNo}</b></span>}
               </div>
               <select style={{ width: 'auto' }} value={docType} onChange={(e) => setDocType(e.target.value)}>
-                <option value="invoice">Invoice (UNIN_)</option>
+                <option value="invoice">Invoice (UIS)</option>
                 <option value="quotation">Quotation (UNQU_)</option>
               </select>
             </div>
 
             {docType === 'quotation' && (
               <div className="tag blue" style={{ display: 'block', marginBottom: 10, padding: '7px 10px', borderRadius: 10 }}>
-                Quotation mode saves a formal price quote without deducting FEFO stock.
+                Quotation mode saves a formal price quote without deducting FIFO stock.
               </div>
             )}
 
@@ -320,7 +320,6 @@ export default function POS({ user }) {
                 <label>Payment method</label>
                 <select value={pay} onChange={(e) => onPayChange(e.target.value)}>
                   <option value="cash">Cash</option>
-                  <option value="card">Card</option>
                   <option value="credit">Credit account</option>
                 </select>
               </>
@@ -427,7 +426,6 @@ export default function POS({ user }) {
                               onChange={(e) => setConvertPay({ ...convertPay, [s.id]: e.target.value })}
                             >
                               <option value="cash">Cash</option>
-                              <option value="card">Card</option>
                               <option value="credit">Credit</option>
                             </select>
                             <button className="btn sm" disabled={busy} onClick={() => convertQuotation(s)}>Convert</button>

@@ -7,7 +7,7 @@ CREATE TABLE users (
   name VARCHAR(100) NOT NULL,
   email VARCHAR(150) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('admin','manager','cashier','storekeeper') NOT NULL,
+  role ENUM('admin','manager','cashier','storekeeper','purchasing','finance') NOT NULL,
   active BOOLEAN DEFAULT TRUE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -95,7 +95,7 @@ CREATE TABLE stock_batches (
   received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (product_id) REFERENCES products(id),
   FOREIGN KEY (grn_id) REFERENCES grn(id),
-  INDEX idx_fefo (product_id, expiry_date)
+  INDEX idx_fifo (product_id, received_at)
 );
 
 CREATE TABLE sales (
@@ -103,7 +103,7 @@ CREATE TABLE sales (
   invoice_no VARCHAR(30) NOT NULL UNIQUE,
   customer_id INT NULL,
   type ENUM('quotation','invoice') DEFAULT 'invoice',
-  payment_method ENUM('cash','card','credit') DEFAULT 'cash',
+  payment_method ENUM('cash','credit') DEFAULT 'cash',
   payment_status ENUM('unpaid','partial','paid') DEFAULT 'paid',
   subtotal DECIMAL(12,2) NOT NULL,
   discount DECIMAL(12,2) DEFAULT 0,
@@ -118,11 +118,19 @@ CREATE TABLE sales (
   FOREIGN KEY (created_by) REFERENCES users(id)
 );
 
+CREATE TABLE invoice_templates (
+  id TINYINT PRIMARY KEY,
+  template JSON NOT NULL,
+  updated_by INT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (updated_by) REFERENCES users(id)
+);
+
 CREATE TABLE sale_items (
   id INT AUTO_INCREMENT PRIMARY KEY,
   sale_id INT NOT NULL,
   product_id INT NOT NULL,
-  batch_id INT NULL,                    -- batch chosen by FEFO
+  batch_id INT NULL,                    -- batch chosen by FIFO
   quantity INT NOT NULL,
   unit_price DECIMAL(12,2) NOT NULL,
   FOREIGN KEY (sale_id) REFERENCES sales(id),
@@ -209,8 +217,9 @@ CREATE TABLE payments (
   id INT AUTO_INCREMENT PRIMARY KEY,
   sale_id INT NOT NULL,
   amount DECIMAL(12,2) NOT NULL,
-  method ENUM('cash','card','bank_transfer') NOT NULL,
+  method ENUM('cash','credit') NOT NULL,
   reference VARCHAR(100) NULL,
+  payment_date DATE NULL,
   received_by INT NULL,
   paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (sale_id) REFERENCES sales(id),

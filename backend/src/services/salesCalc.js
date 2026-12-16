@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-/** Merge duplicate product_id entries so FEFO allocates total demand per product once. */
+/** Merge duplicate product_id entries so FIFO allocates total demand per product once. */
 function mergeSaleItems(items) {
   if (!Array.isArray(items) || !items.length) throw new Error('items required');
   const byProduct = new Map();
@@ -52,11 +52,11 @@ function checkCreditLimit({ creditLimit, currentOutstanding, newTotal }) {
 }
 
 function formatDocumentNo(type, lastNumber = 0) {
-  const prefix = type === 'quotation' ? 'UNQU_' : 'UNIN_';
+  const prefix = type === 'quotation' ? 'UNQU_' : 'UIS';
   return `${prefix}${String(Number(lastNumber || 0) + 1).padStart(4, '0')}`;
 }
 
-function generateDocumentNo(prefix = 'UNIN_') {
+function generateDocumentNo(prefix = 'UIS') {
   const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `${prefix}${rand}`;
 }

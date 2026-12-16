@@ -6,7 +6,7 @@ const { asyncHandler, parseId } = require('../utils/http');
 
 router.use(auth);
 
-// List batches (FEFO order)
+// List batches in FIFO order.
 router.get('/batches', asyncHandler(async (req, res) => {
   const includeEmpty = req.query.include_empty === '1';
   const params = [];
@@ -22,7 +22,7 @@ router.get('/batches', asyncHandler(async (req, res) => {
             CASE WHEN b.expiry_date IS NOT NULL AND b.expiry_date < CURDATE() THEN 1 ELSE 0 END AS is_expired
      FROM stock_batches b JOIN products p ON p.id=b.product_id
      ${where}
-     ORDER BY b.expiry_date IS NULL, b.expiry_date, b.received_at`,
+     ORDER BY b.received_at, b.id`,
     params
   );
   res.json(rows);
@@ -69,7 +69,7 @@ router.get('/item-lookup', asyncHandler(async (req, res) => {
                 DATEDIFF(b.expiry_date, CURDATE()) AS days_to_expiry
          FROM stock_batches b
          WHERE b.product_id=?
-         ORDER BY b.quantity_remaining > 0 DESC, b.expiry_date IS NULL, b.expiry_date, b.received_at DESC`,
+         ORDER BY b.quantity_remaining > 0 DESC, b.received_at, b.id`,
         [targetId]
       );
       const [movements] = await pool.query(

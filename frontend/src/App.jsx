@@ -13,6 +13,8 @@ const loadForecast = () => import('./pages/Forecast.jsx');
 const loadPromotions = () => import('./pages/Promotions.jsx');
 const loadAssistant = () => import('./pages/Assistant.jsx');
 const loadUsers = () => import('./pages/Users.jsx');
+const loadPurchaseOrders = () => import('./pages/PurchaseOrders.jsx');
+const loadInvoiceTemplate = () => import('./pages/InvoiceTemplate.jsx');
 
 const Dashboard = lazy(loadDashboard);
 const POS = lazy(loadPOS);
@@ -23,6 +25,8 @@ const Forecast = lazy(loadForecast);
 const Promotions = lazy(loadPromotions);
 const Assistant = lazy(loadAssistant);
 const Users = lazy(loadUsers);
+const PurchaseOrders = lazy(loadPurchaseOrders);
+const InvoiceTemplate = lazy(loadInvoiceTemplate);
 
 const PAGES = [
   ['Dashboard', Dashboard, ['admin', 'manager'], loadDashboard, Icons.Dashboard],
@@ -34,6 +38,8 @@ const PAGES = [
   ['Promotions', Promotions, ['admin', 'manager'], loadPromotions, Icons.Promotions],
   ['AI Assistant', Assistant, ['admin', 'manager'], loadAssistant, Icons.Assistant],
   ['Users', Users, ['admin'], loadUsers, Icons.Users],
+  ['Purchasing', PurchaseOrders, ['purchasing'], loadPurchaseOrders, Icons.Inventory],
+  ['Invoice Template', InvoiceTemplate, ['admin', 'finance'], loadInvoiceTemplate, Icons.File],
 ];
 
 function PageSkeleton() {
@@ -158,7 +164,7 @@ export default function App() {
           <h1 className="topbar-title">{name}</h1>
           <span className="topbar-status">
             <span className="live-dot" />
-            <span>FEFO &amp; Audit Active</span>
+            <span>FIFO &amp; Audit Active</span>
           </span>
         </header>
 

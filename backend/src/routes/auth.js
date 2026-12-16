@@ -7,7 +7,7 @@ const { auth, role } = require('../middleware/auth');
 const { sendPasswordResetEmail } = require('../services/email');
 const { asyncHandler } = require('../utils/http');
 
-const ROLES = ['admin', 'manager', 'cashier', 'storekeeper'];
+const ROLES = ['admin', 'manager', 'cashier', 'storekeeper', 'purchasing', 'finance'];
 
 const hashResetCode = (email, code) =>
   crypto.createHash('sha256').update(`${String(email).trim().toLowerCase()}:${String(code).trim()}`).digest('hex');

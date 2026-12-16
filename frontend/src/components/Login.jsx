@@ -79,11 +79,11 @@ export default function Login({ onLogin }) {
           <div className="brand-pill">SAFETY EQUIPMENT ERP & POS</div>
           <h1>Smart <span>POS</span> &amp; Inventory</h1>
           <p className="auth-lead">
-            Enterprise-grade POS built for certified industrial safety suppliers — batch FEFO, automated compliance, and AI insights.
+            Enterprise-grade POS built for certified industrial safety suppliers — batch FIFO, automated compliance, and AI insights.
           </p>
           <ul className="auth-features">
-            <li><span>✓</span> Sequential <code>UNIN_</code> invoicing &amp; quotation conversion</li>
-            <li><span>✓</span> FEFO batch expiry &amp; statutory inspection alerts</li>
+            <li><span>✓</span> Sequential <code>UIS</code> invoicing &amp; quotation conversion</li>
+            <li><span>✓</span> FIFO batch allocation &amp; statutory inspection alerts</li>
             <li><span>✓</span> Supplier &amp; customer performance scorecards</li>
             <li><span>✓</span> Database-grounded AI assistant &amp; email automation</li>
           </ul>

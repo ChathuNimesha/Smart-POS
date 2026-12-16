@@ -63,6 +63,8 @@ export default function Users({ user }) {
                       <option value="manager">manager</option>
                       <option value="cashier">cashier</option>
                       <option value="storekeeper">storekeeper</option>
+                      <option value="purchasing">purchasing</option>
+                      <option value="finance">finance</option>
                     </select>
                   </td>
                   <td><span className={`tag ${u.active ? 'green' : 'red'}`}>{u.active ? 'Active' : 'Disabled'}</span></td>
@@ -107,6 +109,8 @@ export default function Users({ user }) {
         <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
           <option value="cashier">Cashier</option>
           <option value="storekeeper">Storekeeper</option>
+          <option value="purchasing">Purchasing</option>
+          <option value="finance">Finance</option>
           <option value="manager">Manager</option>
           <option value="admin">Admin</option>
         </select>

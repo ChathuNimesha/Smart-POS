@@ -104,6 +104,7 @@ export default function Dashboard() {
   const [payingId, setPayingId] = useState(null);
   const [paymentMethods, setPaymentMethods] = useState({});
   const [paymentAmounts, setPaymentAmounts] = useState({});
+  const [paymentDates, setPaymentDates] = useState({});
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -119,6 +120,10 @@ export default function Dashboard() {
   }, [month, refreshKey]);
 
   const markAsPaid = async (invoice) => {
+    if (!paymentDates[invoice.id]) {
+      setErr('Select the date the payment was received.');
+      return;
+    }
     setErr(''); setPayingId(invoice.id);
     try {
       const paymentMethod = paymentMethods[invoice.id] || 'cash';
@@ -126,7 +131,7 @@ export default function Dashboard() {
       const amount = rawAmount === undefined || rawAmount === '' ? invoice.remaining_balance : Number(rawAmount);
       const res = await api(`/sales/${invoice.id}/mark-paid`, {
         method: 'POST',
-        body: { payment_method: paymentMethod, amount },
+        body: { payment_method: paymentMethod, amount, payment_date: paymentDates[invoice.id] },
       });
       toast.success(
         res.payment_status === 'paid'
@@ -295,10 +300,19 @@ export default function Dashboard() {
                               onChange={(e) => setPaymentMethods((old) => ({ ...old, [invoice.id]: e.target.value }))}
                             >
                               <option value="cash">Cash</option>
-                              <option value="card">Card</option>
-                              <option value="bank_transfer">Bank</option>
+                              <option value="credit">Credit</option>
                             </select>
-                            <button className="btn sm" disabled={payingId === invoice.id} onClick={() => markAsPaid(invoice)}>
+                            <label style={{ display: 'grid', gap: 2, margin: 0, fontSize: 11 }}>
+                              Received date
+                              <input
+                                type="date"
+                                required
+                                aria-label={`Payment received date for ${invoice.invoice_no}`}
+                                value={paymentDates[invoice.id] || ''}
+                                onChange={(e) => setPaymentDates((old) => ({ ...old, [invoice.id]: e.target.value }))}
+                              />
+                            </label>
+                            <button className="btn sm" disabled={payingId === invoice.id || !paymentDates[invoice.id]} onClick={() => markAsPaid(invoice)}>
                               {payingId === invoice.id ? 'Saving…' : 'Pay'}
                             </button>
                           </div>

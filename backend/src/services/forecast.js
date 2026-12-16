@@ -1,4 +1,4 @@
-const { ymd } = require('./fefo');
+const { ymd } = require('./fifo');
 
 const sma = (arr, n) => { const s = arr.slice(-n); return s.length ? s.reduce((a, b) => a + b, 0) / s.length : 0; };
 function ses(arr, alpha = 0.2) {            // simple exponential smoothing -> daily demand rate
