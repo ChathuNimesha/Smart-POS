@@ -12,6 +12,7 @@ const loadAlerts = () => import('./pages/Alerts.jsx');
 const loadForecast = () => import('./pages/Forecast.jsx');
 const loadPromotions = () => import('./pages/Promotions.jsx');
 const loadAssistant = () => import('./pages/Assistant.jsx');
+const loadAICampaigns = () => import('./pages/AICampaigns.jsx');
 const loadUsers = () => import('./pages/Users.jsx');
 const loadPurchaseOrders = () => import('./pages/PurchaseOrders.jsx');
 const loadInvoiceTemplate = () => import('./pages/InvoiceTemplate.jsx');
@@ -24,6 +25,7 @@ const Alerts = lazy(loadAlerts);
 const Forecast = lazy(loadForecast);
 const Promotions = lazy(loadPromotions);
 const Assistant = lazy(loadAssistant);
+const AICampaigns = lazy(loadAICampaigns);
 const Users = lazy(loadUsers);
 const PurchaseOrders = lazy(loadPurchaseOrders);
 const InvoiceTemplate = lazy(loadInvoiceTemplate);
@@ -37,6 +39,7 @@ const PAGES = [
   ['Forecast', Forecast, ['admin', 'manager', 'storekeeper'], loadForecast, Icons.Forecast],
   ['Promotions', Promotions, ['admin', 'manager'], loadPromotions, Icons.Promotions],
   ['AI Assistant', Assistant, ['admin', 'manager'], loadAssistant, Icons.Assistant],
+  ['AI Campaigns', AICampaigns, ['admin', 'manager'], loadAICampaigns, Icons.Promotions],
   ['Users', Users, ['admin'], loadUsers, Icons.Users],
   ['Purchasing', PurchaseOrders, ['purchasing'], loadPurchaseOrders, Icons.Inventory],
   ['Invoice Template', InvoiceTemplate, ['admin', 'finance'], loadInvoiceTemplate, Icons.File],

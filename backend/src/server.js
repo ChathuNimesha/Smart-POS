@@ -48,6 +48,7 @@ app.use('/api/alerts', require('./routes/alerts'));
 app.use('/api/promotions', require('./routes/promotions'));
 app.use('/api/forecast', require('./routes/forecast'));
 app.use('/api/assistant', require('./routes/assistant'));
+app.use('/api/campaigns', require('./routes/campaigns'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/invoices', require('./routes/invoices'));
 
