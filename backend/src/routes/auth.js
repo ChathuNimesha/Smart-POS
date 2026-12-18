@@ -44,13 +44,30 @@ router.post('/login', asyncHandler(async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
   const token = jwt.sign({ id: u.id, role: u.role, name: u.name }, process.env.JWT_SECRET, { expiresIn: '8h' });
-  res.json({ token, user: { id: u.id, name: u.name, email: u.email, role: u.role } });
+  res.json({
+    token,
+    user: {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      permissions: u.permissions ? JSON.parse(u.permissions) : null,
+    },
+  });
 }));
 
 router.get('/me', auth, asyncHandler(async (req, res) => {
-  const [[u]] = await pool.query('SELECT id, name, email, role, active FROM users WHERE id=?', [req.user.id]);
+  const [[u]] = await pool.query('SELECT id, name, email, role, active, permissions FROM users WHERE id=?', [req.user.id]);
   if (!u || !u.active) return res.status(401).json({ error: 'Account inactive or not found' });
-  res.json({ user: { id: u.id, name: u.name, email: u.email, role: u.role } });
+  res.json({
+    user: {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      permissions: u.permissions ? JSON.parse(u.permissions) : null,
+    },
+  });
 }));
 
 // Request a 6-digit password reset code (15-minute expiry)

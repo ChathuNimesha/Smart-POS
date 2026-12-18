@@ -21,6 +21,21 @@ router.get('/context', async (_req, res) => {
   }
 });
 
+router.get('/logs', async (_req, res) => {
+  try {
+    const [logs] = await pool.query(
+      `SELECT l.id, l.to_email, l.subject, l.type, l.status, l.sent_at, l.error, c.name AS customer_name
+       FROM email_log l
+       LEFT JOIN customers c ON c.id = l.customer_id
+       ORDER BY l.id DESC
+       LIMIT 50`
+    );
+    res.json(logs);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.post('/generate', async (req, res) => {
   const type = String(req.body.type || 'promotion');
   const hint = String(req.body.hint || '').trim().slice(0, 300);

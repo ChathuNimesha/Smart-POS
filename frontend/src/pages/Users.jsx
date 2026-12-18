@@ -4,12 +4,27 @@ import PasswordInput from '../components/PasswordInput.jsx';
 import { toast } from '../components/Toast.jsx';
 
 const blank = { name: '', email: '', password: '', role: 'cashier' };
+const ALL_MODULES = [
+  'Dashboard',
+  'POS',
+  'Inventory',
+  'Purchase Orders',
+  'Customers',
+  'Promotions',
+  'Alerts',
+  'Forecast',
+  'AI Assistant',
+  'AI Campaigns',
+  'Invoice Template',
+  'Users',
+];
 
 export default function Users({ user }) {
   const [rows, setRows] = useState([]);
   const [f, setF] = useState(blank);
   const [resetId, setResetId] = useState(null);
   const [newPassword, setNewPassword] = useState('');
+  const [editUser, setEditUser] = useState(null);
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
 
@@ -31,6 +46,19 @@ export default function Users({ user }) {
     () => api(`/users/${u.id}`, { method: 'PATCH', body: patch }),
     'User updated'
   );
+
+  const saveEdit = () => act(async () => {
+    await api(`/users/${editUser.id}`, {
+      method: 'PATCH',
+      body: {
+        name: editUser.name,
+        email: editUser.email,
+        role: editUser.role,
+        permissions: editUser.permissions,
+      },
+    });
+    setEditUser(null);
+  }, 'User details updated');
 
   const resetPw = () => act(async () => {
     await api(`/users/${resetId}/reset-password`, { method: 'POST', body: { password: newPassword } });
@@ -77,6 +105,20 @@ export default function Users({ user }) {
                       >
                         {u.active ? 'Disable' : 'Enable'}
                       </button>
+                      <button
+                        className="btn alt sm"
+                        onClick={() =>
+                          setEditUser({
+                            id: u.id,
+                            name: u.name,
+                            email: u.email,
+                            role: u.role,
+                            permissions: Array.isArray(u.permissions) ? u.permissions : null,
+                          })
+                        }
+                      >
+                        Edit
+                      </button>
                       <button className="btn alt sm" onClick={() => { setResetId(u.id); setNewPassword(''); }}>
                         Reset PW
                       </button>
@@ -87,6 +129,68 @@ export default function Users({ user }) {
             </tbody>
           </table>
         </div>
+        {editUser && (
+          <div className="card" style={{ marginTop: 12 }}>
+            <h3>Edit user #{editUser.id}</h3>
+            <label>Full name</label>
+            <input value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} />
+            <label>Email</label>
+            <input type="email" value={editUser.email} onChange={(e) => setEditUser({ ...editUser, email: e.target.value })} />
+            <label>Role</label>
+            <select
+              value={editUser.role}
+              disabled={editUser.id === user.id}
+              onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}
+            >
+              <option value="cashier">Cashier</option>
+              <option value="storekeeper">Storekeeper</option>
+              <option value="purchasing">Purchasing</option>
+              <option value="finance">Finance</option>
+              <option value="manager">Manager</option>
+              <option value="admin">Admin</option>
+            </select>
+            <div style={{ marginTop: 10 }}>
+              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <label style={{ margin: 0 }}>Job Access (Modules)</label>
+                <button
+                  type="button"
+                  className="btn alt sm"
+                  onClick={() => setEditUser({ ...editUser, permissions: null })}
+                >
+                  Use Role Default
+                </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6, padding: 8, border: '1px solid #e3e8ee', borderRadius: 8 }}>
+                {ALL_MODULES.map((m) => {
+                  const checked = Array.isArray(editUser.permissions) && editUser.permissions.includes(m);
+                  return (
+                    <label key={m} className="row" style={{ gap: 6, margin: 0, cursor: 'pointer', fontSize: 13 }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          const base = Array.isArray(editUser.permissions) ? editUser.permissions : [];
+                          const next = checked ? base.filter((x) => x !== m) : [...base, m];
+                          setEditUser({ ...editUser, permissions: next.length ? next : null });
+                        }}
+                      />
+                      <span>{m}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                {Array.isArray(editUser.permissions)
+                  ? `Custom access: ${editUser.permissions.length} module(s) selected`
+                  : 'Using default access for this role'}
+              </div>
+            </div>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn sm" onClick={saveEdit}>Save details</button>
+              <button className="btn alt sm" onClick={() => setEditUser(null)}>Cancel</button>
+            </div>
+          </div>
+        )}
         {resetId && (
           <div className="card" style={{ marginTop: 12 }}>
             <h3>Reset password for user #{resetId}</h3>

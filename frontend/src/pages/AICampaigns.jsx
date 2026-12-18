@@ -12,14 +12,20 @@ export default function AICampaigns() {
   const [busyGen, setBusyGen] = useState(false);
   const [busySend, setBusySend] = useState(false);
   const [status, setStatus] = useState(null);
+  const [logs, setLogs] = useState([]);
+
+  const loadLogs = () => {
+    api('/campaigns/logs').then(setLogs).catch(() => {});
+  };
 
   useEffect(() => {
     api('/campaigns/context')
       .then((d) => {
-        const list = (d.customers || []).filter((c) => c.email);
+        const list = (d.customers || []).filter((c) => c.email || c.phone);
         setCustomers(list);
       })
       .catch((e) => setStatus({ error: e.message }));
+    loadLogs();
   }, []);
 
   const toggleCustomer = (id) => {
@@ -66,11 +72,26 @@ export default function AICampaigns() {
       setStatus({
         ok: `Sent: ${r.sent}, Skipped (no consent/email): ${r.skipped}, Failed: ${r.failed}`,
       });
+      loadLogs();
     } catch (e) {
       setStatus({ error: e.message });
     } finally {
       setBusySend(false);
     }
+  };
+
+  const sendWhatsApp = () => {
+    const selected = customers.filter((c) => selectedIds.includes(c.id) && c.phone);
+    if (!selected.length) {
+      setStatus({ error: 'Selected customer(s) do not have a phone number.' });
+      return;
+    }
+    const text = encodeURIComponent(`${subject ? `*${subject}*\n\n` : ''}${body}`);
+    selected.forEach((c) => {
+      const digits = String(c.phone).replace(/[^\d]/g, '');
+      if (digits) window.open(`https://wa.me/${digits}?text=${text}`, '_blank', 'noopener,noreferrer');
+    });
+    setStatus({ ok: `Opened WhatsApp for ${selected.length} customer(s).` });
   };
 
   return (
@@ -165,11 +186,59 @@ export default function AICampaigns() {
         </button>
         <button
           className="btn alt"
+          disabled={!selectedIds.length || !body.trim()}
+          onClick={sendWhatsApp}
+        >
+          Send via WhatsApp
+        </button>
+        <button
+          className="btn alt"
           disabled={!body.trim()}
           onClick={() => navigator.clipboard?.writeText(`${subject}\n\n${body}`)}
         >
           Copy Message
         </button>
+      </div>
+
+      <div style={{ marginTop: 24, borderTop: '1px solid #e3e8ee', paddingTop: 16 }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>Sent Email Monitor</h3>
+          <button className="btn alt sm" onClick={loadLogs}>Refresh</button>
+        </div>
+        {logs.length === 0 ? (
+          <p className="muted">No emails logged yet.</p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Recipient</th>
+                  <th>Subject</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map((l) => (
+                  <tr key={l.id}>
+                    <td>{l.customer_name ? `${l.customer_name} (${l.to_email})` : l.to_email}</td>
+                    <td>{l.subject}</td>
+                    <td>{l.type}</td>
+                    <td>
+                      <span className={`tag ${l.status === 'sent' ? 'green' : 'red'}`} title={l.error || ''}>
+                        {l.status || 'pending'}
+                      </span>
+                    </td>
+                    <td className="muted" style={{ fontSize: 12 }}>
+                      {l.sent_at ? new Date(l.sent_at).toLocaleString() : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -75,6 +75,13 @@ const initials = (name = '') =>
 
 export default function App() {
   const [user, setUser] = useState(() => JSON.parse(localStorage.getItem('user') || 'null'));
+  const [entering, setEntering] = useState(false);
+
+  const handleLogin = (u) => {
+    setEntering(true);
+    setUser(u);
+    setTimeout(() => setEntering(false), 800);
+  };
   const [page, setPage] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -99,12 +106,15 @@ export default function App() {
 
   if (!user) return (
     <>
-      <Login onLogin={setUser} />
+      <Login onLogin={handleLogin} />
       <ToastContainer />
     </>
   );
 
-  const allowed = PAGES.filter((p) => p[2].includes(user.role));
+  const allowed =
+    Array.isArray(user.permissions) && user.permissions.length > 0
+      ? PAGES.filter((p) => user.permissions.includes(p[0]))
+      : PAGES.filter((p) => p[2].includes(user.role));
   const [name, Page] = allowed.find((p) => p[0] === page) || allowed[0];
 
   const selectPage = (nextName) => {
@@ -113,7 +123,17 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className="app-shell app-enter">
+      {entering && (
+        <div className="login-splash" role="status" aria-live="polite">
+          <div className="login-splash-card">
+            <div className="brand-icon-box splash-logo">SP</div>
+            <div className="splash-title">Welcome, {user.name}</div>
+            <div className="splash-sub">Loading your Smart POS workspace…</div>
+            <div className="splash-bar"><div className="splash-bar-fill" /></div>
+          </div>
+        </div>
+      )}
       <div className={`sidebar-backdrop ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen(false)} />
       <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
