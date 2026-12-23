@@ -50,7 +50,7 @@ router.get('/:id.pdf', role(...PO_READ_ROLES), asyncHandler(async (req, res) => 
   const left = 42;
   const right = 553;
   const width = right - left;
-  const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (value) => `Rs ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const drawHeader = (y) => {
     doc.rect(left, y, width, 25).fill('#1c2733');
     doc.fillColor('#fff').font('Helvetica-Bold').fontSize(8.5)

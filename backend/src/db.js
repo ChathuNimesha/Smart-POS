@@ -13,7 +13,7 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: 10,
-  connectTimeout: 20000,
+  connectTimeout: 20000, 
   enableKeepAlive: true,
   keepAliveInitialDelay: 10000,
   ssl: process.env.DB_SSL === 'true'

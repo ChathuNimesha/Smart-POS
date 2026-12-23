@@ -1,4 +1,4 @@
-const fmtMoney = (n) => Number(n || 0).toFixed(2);
+const fmtMoney = (n) => `Rs ${Number(n || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtDate = (d) => (d ? String(d).slice(0, 10) : 'N/A');
 
 /**

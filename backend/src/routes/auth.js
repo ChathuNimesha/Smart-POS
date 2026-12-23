@@ -20,7 +20,8 @@ router.post('/register', asyncHandler(async (req, res, next) => {
 }), asyncHandler(async (req, res) => {
   const { name, email, password } = req.body;
   const userRole = req.first ? 'admin' : req.body.role;
-  if (!name || !email || !password || password.length < 8 || !ROLES.includes(userRole)) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!String(name || '').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || !password || password.length < 8 || !ROLES.includes(userRole)) {
     return res.status(400).json({ error: 'name, email, password (8+ chars) and valid role required' });
   }
   try {

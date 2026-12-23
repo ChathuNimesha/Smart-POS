@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Icons } from '../components/Icons.jsx';
+import { toast } from '../components/Toast.jsx';
 
 export default function AICampaigns() {
   const [customers, setCustomers] = useState([]);
@@ -56,7 +57,15 @@ export default function AICampaigns() {
   };
 
   const send = async () => {
-    if (busySend || !selectedIds.length || !subject.trim() || !body.trim()) return;
+    if (busySend) return;
+    if (!selectedIds.length) {
+      const message = 'Select at least one customer';
+      setStatus({ error: message }); toast.error(message); return;
+    }
+    if (!subject.trim() || !body.trim()) {
+      const message = 'Email subject and message body are required';
+      setStatus({ error: message }); toast.error(message); return;
+    }
     setBusySend(true);
     setStatus(null);
     try {
@@ -72,6 +81,7 @@ export default function AICampaigns() {
       setStatus({
         ok: `Sent: ${r.sent}, Skipped (no consent/email): ${r.skipped}, Failed: ${r.failed}`,
       });
+      toast.success(`Campaign sent: ${r.sent} delivered`);
       loadLogs();
     } catch (e) {
       setStatus({ error: e.message });

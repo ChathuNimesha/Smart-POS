@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import PasswordInput from '../components/PasswordInput.jsx';
 import { toast } from '../components/Toast.jsx';
+import { isEmail, requiredText, validPassword } from '../validation';
 
 const blank = { name: '', email: '', password: '', role: 'cashier' };
 const ALL_MODULES = [
@@ -38,6 +39,9 @@ export default function Users({ user }) {
   };
 
   const createUser = () => act(async () => {
+    if (!requiredText(f.name)) throw new Error('Full name is required');
+    if (!isEmail(f.email) || !requiredText(f.email)) throw new Error('A valid email address is required');
+    if (!validPassword(f.password)) throw new Error('Password must be at least 8 characters');
     await api('/auth/register', { method: 'POST', body: f });
     setF(blank);
   }, 'User created');
@@ -48,6 +52,8 @@ export default function Users({ user }) {
   );
 
   const saveEdit = () => act(async () => {
+    if (!requiredText(editUser.name)) throw new Error('Full name is required');
+    if (!isEmail(editUser.email) || !requiredText(editUser.email)) throw new Error('A valid email address is required');
     await api(`/users/${editUser.id}`, {
       method: 'PATCH',
       body: {
@@ -61,6 +67,7 @@ export default function Users({ user }) {
   }, 'User details updated');
 
   const resetPw = () => act(async () => {
+    if (!validPassword(newPassword)) throw new Error('Password must be at least 8 characters');
     await api(`/users/${resetId}/reset-password`, { method: 'POST', body: { password: newPassword } });
     setResetId(null);
     setNewPassword('');

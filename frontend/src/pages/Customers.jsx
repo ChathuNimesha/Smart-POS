@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, money } from '../api';
 import { toast } from '../components/Toast.jsx';
+import { isEmail, nonNegativeNumber, requiredText } from '../validation';
 
 const blank = {
   company_name: '',
@@ -41,6 +42,18 @@ export default function Customers() {
 
   const save = async () => {
     setErr('');
+    if (!requiredText(f.company_name)) {
+      const message = 'Company name is required';
+      setErr(message); toast.error(message); return;
+    }
+    if (!isEmail(f.email)) {
+      const message = 'Enter a valid email address';
+      setErr(message); toast.error(message); return;
+    }
+    if (!nonNegativeNumber(f.credit_limit) || !Number.isInteger(Number(f.credit_days)) || Number(f.credit_days) < 0) {
+      const message = 'Credit limit and credit days must be valid non-negative numbers';
+      setErr(message); toast.error(message); return;
+    }
     try {
       if (editingId) {
         await api(`/customers/${editingId}`, { method: 'PUT', body: f });
@@ -155,7 +168,7 @@ export default function Customers() {
             <label>Phone</label><input value={f.phone} onChange={set('phone')} />
             <label>Address</label><textarea value={f.address} onChange={set('address')} />
             <div className="row">
-              <div style={{ flex: 1 }}><label>Credit limit</label><input type="number" min="0" value={f.credit_limit} onChange={set('credit_limit')} /></div>
+              <div style={{ flex: 1 }}><label>Credit limit (Rs)</label><input type="number" min="0" step="0.01" value={f.credit_limit} onChange={set('credit_limit')} /></div>
               <div style={{ flex: 1 }}><label>Credit days</label><input type="number" min="0" value={f.credit_days} onChange={set('credit_days')} /></div>
             </div>
             {!editingId && (

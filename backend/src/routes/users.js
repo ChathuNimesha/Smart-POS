@@ -34,7 +34,7 @@ router.patch('/:id', asyncHandler(async (req, res) => {
       : undefined;
 
   if (!nextName) return res.status(400).json({ error: 'Name is required' });
-  if (!nextEmail || !nextEmail.includes('@')) return res.status(400).json({ error: 'Valid email is required' });
+  if (!nextEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) return res.status(400).json({ error: 'Valid email is required' });
   if (!ROLES.includes(nextRole)) return res.status(400).json({ error: 'Invalid role' });
   if (id === req.user.id && (!nextActive || nextRole !== 'admin')) {
     return res.status(400).json({ error: 'You cannot deactivate or demote your own admin account' });

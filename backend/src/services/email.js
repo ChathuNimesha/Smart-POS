@@ -66,8 +66,8 @@ function buildDocumentEmail({ docNo, type, customerName, total, paidAmount = 0, 
     }</p>
     <table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;">
       <tr><td style="padding:8px;border-bottom:1px solid #e3e8ee;color:#6b7785;">${label} Number</td><td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;">${esc(docNo)}</td></tr>
-      <tr><td style="padding:8px;border-bottom:1px solid #e3e8ee;color:#6b7785;">Total Amount</td><td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;">${Number(total).toFixed(2)}</td></tr>
-      ${!isQuote ? `<tr><td style="padding:8px;border-bottom:1px solid #e3e8ee;color:#6b7785;">Balance Due</td><td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;color:#d9480f;">${balance.toFixed(2)}</td></tr>` : ''}
+      <tr><td style="padding:8px;border-bottom:1px solid #e3e8ee;color:#6b7785;">Total Amount</td><td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;">Rs ${Number(total).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>
+      ${!isQuote ? `<tr><td style="padding:8px;border-bottom:1px solid #e3e8ee;color:#6b7785;">Balance Due</td><td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;color:#d9480f;">Rs ${balance.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>` : ''}
       <tr><td style="padding:8px;color:#6b7785;">${isQuote ? 'Valid Until' : 'Due Date'}</td><td style="padding:8px;text-align:right;">${esc(dueStr)}</td></tr>
     </table>
     ${bankBlock}

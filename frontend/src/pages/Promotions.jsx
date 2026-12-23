@@ -70,6 +70,7 @@ export default function Promotions() {
   };
 
   const saveCampaignEdit = () => act(async () => {
+    if (!editingCamp.subject.trim() || !editingCamp.body_html.trim()) throw new Error('Subject and HTML body are required');
     await api(`/promotions/campaigns/${editingCamp.id}`, {
       method: 'PUT',
       body: { subject: editingCamp.subject, body_html: editingCamp.body_html },
@@ -78,11 +79,13 @@ export default function Promotions() {
   }, 'Campaign updated');
 
   const createManualCampaign = () => act(async () => {
+    if (!manual.subject.trim() || !manual.body_html.trim()) throw new Error('Subject and HTML body are required');
     await api('/promotions/campaigns', { method: 'POST', body: manual });
     setManual({ subject: '', body_html: '' });
   }, 'Manual draft created below');
 
   const createTemplate = () => act(async () => {
+    if (!tplForm.name.trim() || !tplForm.subject.trim() || !tplForm.body_html.trim()) throw new Error('Template name, subject, and HTML body are required');
     await api('/promotions/templates', { method: 'POST', body: tplForm });
     setTplForm({ name: '', type: 'promotional', subject: '', body_html: '' });
   }, 'Template saved');

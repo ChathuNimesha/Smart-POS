@@ -124,6 +124,12 @@ export default function Dashboard() {
       setErr('Select the date the payment was received.');
       return;
     }
+    const rawAmount = paymentAmounts[invoice.id];
+    const amount = rawAmount === undefined || rawAmount === '' ? invoice.remaining_balance : Number(rawAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > Number(invoice.remaining_balance)) {
+      const message = `Payment amount must be greater than zero and no more than ${money(invoice.remaining_balance)}`;
+      setErr(message); toast.error(message); return;
+    }
     setErr(''); setPayingId(invoice.id);
     try {
       const paymentMethod = paymentMethods[invoice.id] || 'cash';
@@ -290,6 +296,7 @@ export default function Dashboard() {
                               step="0.01"
                               min="0.01"
                               max={invoice.remaining_balance}
+                              placeholder="Amount (Rs)"
                               aria-label={`Payment amount for ${invoice.invoice_no}`}
                               value={paymentAmounts[invoice.id] ?? invoice.remaining_balance}
                               onChange={(e) => setPaymentAmounts((old) => ({ ...old, [invoice.id]: e.target.value }))}

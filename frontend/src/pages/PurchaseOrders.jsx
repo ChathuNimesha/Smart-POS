@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, money, openPdf } from '../api';
 import { toast } from '../components/Toast.jsx';
+import { positiveInteger, nonNegativeNumber } from '../validation';
 
 const blankLine = () => ({ product_id: '', quantity: '1', unit_cost: '' });
 
@@ -38,6 +39,19 @@ export default function PurchaseOrders() {
 
   const createOrder = async () => {
     setErr('');
+    if (!supplierId) {
+      const message = 'Please select a supplier';
+      setErr(message); toast.error(message); return;
+    }
+    const invalidLine = items.some((item) =>
+      !item.product_id ||
+      !positiveInteger(item.quantity) ||
+      !nonNegativeNumber(item.unit_cost)
+    );
+    if (invalidLine) {
+      const message = 'Each PO line requires a product, positive quantity, and valid unit cost';
+      setErr(message); toast.error(message); return;
+    }
     setBusy(true);
     try {
       const result = await api('/purchase-orders', {
@@ -123,6 +137,7 @@ export default function PurchaseOrders() {
                 type="number"
                 min="0"
                 step="0.01"
+                placeholder="Unit cost (Rs)"
                 aria-label={`Unit cost for line ${index + 1}`}
                 value={item.unit_cost}
                 onChange={(e) => updateItem(index, 'unit_cost', e.target.value)}

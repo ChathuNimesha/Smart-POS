@@ -110,6 +110,26 @@ export default function POS({ user }) {
 
   const checkout = async () => {
     setErr(''); setMsg(null); setBusy(true);
+    if (!cart.length) {
+      const message = 'Add at least one product to the cart';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
+    if (pay === 'credit' && !customer) {
+      const message = 'A customer is required for credit payment';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
+    if (discAmount > 0 && !reason.trim()) {
+      const message = 'A discount reason is required';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
+    if (discMode === 'pct' && ((Number(disc) < 0) || (Number(disc) > 100))) {
+      const message = 'Discount percentage must be between 0 and 100';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
+    if (discMode === 'amount' && (Number(disc) < 0 || discAmount > subtotal)) {
+      const message = 'Discount amount cannot be negative or exceed the subtotal';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
     try {
       const r = await api('/sales', {
         method: 'POST',
@@ -332,7 +352,7 @@ export default function POS({ user }) {
               </>
             )}
 
-            <label>Discount</label>
+            <label>Discount {discMode === 'amount' ? '(Rs)' : '(%)'}</label>
             <div className="row">
               <select style={{ width: 88 }} value={discMode} onChange={(e) => setDiscMode(e.target.value)}>
                 <option value="amount">Amt</option>

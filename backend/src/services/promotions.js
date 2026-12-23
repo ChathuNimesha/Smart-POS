@@ -18,8 +18,8 @@ const productTable = (rows, pct) => `
         const offer = price * (1 - pct / 100);
         return `<tr>
           <td style="padding:8px;border-bottom:1px solid #e3e8ee;"><b>${esc(r.name)}</b></td>
-          <td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;color:#6b7785;text-decoration:line-through;">${price.toFixed(2)}</td>
-          <td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;color:#2b8a3e;">${offer.toFixed(2)}</td>
+          <td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;color:#6b7785;text-decoration:line-through;">Rs ${price.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          <td style="padding:8px;border-bottom:1px solid #e3e8ee;text-align:right;font-weight:700;color:#2b8a3e;">Rs ${offer.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
         </tr>`;
       }).join('')}
     </tbody>

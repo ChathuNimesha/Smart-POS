@@ -1,6 +1,6 @@
 const { PAGE_WIDTH, DEFAULT_TEMPLATE, renderTemplateText } = require('./invoiceTemplate');
 
-const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (value) => `Rs ${Number(value || 0).toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const formatDate = (date) => (date ? new Date(date).toLocaleDateString('en-GB', { year: 'numeric', month: 'short', day: '2-digit' }) : '—');
 
 function drawText(doc, field, text, y = field.y) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, money, openPdf } from '../api';
 import { toast } from '../components/Toast.jsx';
+import { isEmail, nonNegativeNumber, positiveInteger, requiredText } from '../validation';
 
 const blankP = {
   name: '', category: '', unit: 'pcs', cost_price: '', sell_price: '',
@@ -111,13 +112,18 @@ export default function Inventory({ user }) {
   };
 
   const saveProduct = () => run(async () => {
+    if (!requiredText(p.name)) throw new Error('Product name is required');
+    if (!nonNegativeNumber(p.cost_price) || !nonNegativeNumber(p.sell_price)) throw new Error('Cost and sell price must be valid non-negative amounts');
+    if (!Number.isInteger(Number(p.reorder_level)) || Number(p.reorder_level) < 0) throw new Error('Reorder level must be a non-negative whole number');
     if (editingProductId) {
       await api(`/products/${editingProductId}`, { method: 'PUT', body: p });
       setOk('Product updated');
+      toast.success('Product updated');
       setEditingProductId(null);
     } else {
       const created = await api('/products', { method: 'POST', body: p });
       setOk(`Product ${created.sku} added`);
+      toast.success(`Product ${created.sku} added`);
     }
     setP(blankP);
   });
@@ -180,12 +186,25 @@ export default function Inventory({ user }) {
   });
 
   const receiveDirect = () => run(async () => {
+    if (!g.product_id) throw new Error('Please select a product');
+    if (!positiveInteger(g.quantity)) throw new Error('Quantity must be a positive whole number');
+    if (!requiredText(g.batch_no)) throw new Error('Batch number is required');
+    if (g.expiry_mode === 'date' && !g.expiry_date) throw new Error('Expiry date is required');
+    if (g.expiry_mode === 'period' && !positiveInteger(g.shelf_life_value)) throw new Error('Shelf-life period must be a positive whole number');
     await api('/stock/grn', { method: 'POST', body: { items: [buildGrnItemPayload(g)] } });
     setG(blankG);
     setOk('Stock received (FIFO batch created with expiry)');
+    toast.success('Stock received (FIFO batch created)');
   });
 
   const receivePo = () => run(async () => {
+    if (!grnPoId) throw new Error('Please select a purchase order');
+    const invalid = grnPoItems.some((it) =>
+      !requiredText(it.batch_no) ||
+      !positiveInteger(it.quantity) ||
+      (it.expiry_mode === 'date' ? !it.expiry_date : !positiveInteger(it.shelf_life_value))
+    );
+    if (invalid) throw new Error('Every received line requires a batch number, positive quantity, and expiry information');
     await api('/stock/grn', {
       method: 'POST',
       body: {
@@ -197,28 +216,42 @@ export default function Inventory({ user }) {
     setGrnPoItems([]);
     loadPos();
     setOk('Purchase order received into stock batches');
+    toast.success('Purchase order received into stock batches');
   });
 
   const adjust = () => run(async () => {
+    if (!a.batch_id) throw new Error('Please select a batch');
+    if (!Number.isInteger(Number(a.change)) || Number(a.change) === 0) throw new Error('Stock change must be a non-zero whole number');
+    if (!requiredText(a.reason)) throw new Error('Adjustment reason is required');
     await api('/stock/adjust', { method: 'POST', body: { batch_id: +a.batch_id, change: +a.change, reason: a.reason } });
     setA(blankA);
     setOk('Stock adjusted and recorded for review');
+    toast.success('Stock adjusted and recorded');
   });
 
   const writeOff = () => run(async () => {
+    if (!w.batch_id) throw new Error('Please select a batch');
+    if (!positiveInteger(w.quantity)) throw new Error('Write-off quantity must be a positive whole number');
+    if (!requiredText(w.reason)) throw new Error('Write-off reason is required');
     await api('/stock/write-off', { method: 'POST', body: { batch_id: +w.batch_id, quantity: +w.quantity, reason: w.reason } });
     setW(blankW);
     setOk('Stock written off and logged');
+    toast.success('Stock written off and logged');
   });
 
   const saveSupplier = () => run(async () => {
+    if (!requiredText(sup.name)) throw new Error('Supplier name is required');
+    if (sup.email && !isEmail(sup.email)) throw new Error('Enter a valid supplier email address');
+    if (!Number.isInteger(Number(sup.lead_time_days)) || Number(sup.lead_time_days) < 0) throw new Error('Lead time must be a non-negative whole number');
     if (editingSupId) {
       await api(`/suppliers/${editingSupId}`, { method: 'PUT', body: sup });
       setOk('Supplier updated');
+      toast.success('Supplier updated');
       setEditingSupId(null);
     } else {
       await api('/suppliers', { method: 'POST', body: sup });
       setOk('Supplier added');
+      toast.success('Supplier added');
     }
     setSup(blankS);
     loadSupplierPerf();
@@ -231,6 +264,11 @@ export default function Inventory({ user }) {
   };
 
   const createPo = () => run(async () => {
+    if (!poForm.supplier_id) throw new Error('Please select a supplier');
+    const invalid = poForm.items.some((it) =>
+      !it.product_id || !positiveInteger(it.quantity) || !nonNegativeNumber(it.unit_cost)
+    );
+    if (invalid) throw new Error('Every PO line requires a product, positive quantity, and valid unit cost');
     await api('/purchase-orders', {
       method: 'POST',
       body: {
@@ -243,12 +281,14 @@ export default function Inventory({ user }) {
     setPoForm({ supplier_id: '', notes: '', items: [{ product_id: '', quantity: 10, unit_cost: '' }] });
     loadPos();
     setOk('Purchase order created');
+    toast.success('Purchase order created');
   });
 
   const updatePoStatus = (id, status) => run(async () => {
     await api(`/purchase-orders/${id}/status`, { method: 'POST', body: { status } });
     loadPos();
     setOk(`PO #${id} marked ${status}`);
+    toast.success(`PO #${id} marked ${status}`);
   });
 
   const sp = (k) => (e) => setP({ ...p, [k]: e.target.value });
@@ -461,8 +501,8 @@ export default function Inventory({ user }) {
               {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             <div className="row">
-              <div style={{ flex: 1 }}><label>Cost</label><input type="number" step="0.01" value={p.cost_price} onChange={sp('cost_price')} /></div>
-              <div style={{ flex: 1 }}><label>Sell price</label><input type="number" step="0.01" value={p.sell_price} onChange={sp('sell_price')} /></div>
+              <div style={{ flex: 1 }}><label>Cost (Rs)</label><input type="number" min="0" step="0.01" value={p.cost_price} onChange={sp('cost_price')} /></div>
+              <div style={{ flex: 1 }}><label>Sell price (Rs)</label><input type="number" min="0" step="0.01" value={p.sell_price} onChange={sp('sell_price')} /></div>
               <div style={{ flex: 1 }}><label>Reorder at</label><input type="number" value={p.reorder_level} onChange={sp('reorder_level')} /></div>
             </div>
             {editingProductId && (
@@ -686,7 +726,7 @@ export default function Inventory({ user }) {
                 <input style={{ width: 65 }} type="number" min="1" placeholder="Qty" value={it.quantity} onChange={(e) => {
                   const copy = [...poForm.items]; copy[idx].quantity = e.target.value; setPoForm({ ...poForm, items: copy });
                 }} />
-                <input style={{ width: 80 }} type="number" step="0.01" placeholder="Cost" value={it.unit_cost} onChange={(e) => {
+                <input style={{ width: 95 }} type="number" min="0" step="0.01" placeholder="Cost (Rs)" value={it.unit_cost} onChange={(e) => {
                   const copy = [...poForm.items]; copy[idx].unit_cost = e.target.value; setPoForm({ ...poForm, items: copy });
                 }} />
               </div>

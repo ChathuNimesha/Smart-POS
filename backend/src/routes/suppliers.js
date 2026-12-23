@@ -100,6 +100,7 @@ router.get('/:id/performance', role('admin', 'manager', 'storekeeper'), asyncHan
 router.post('/', role('admin', 'manager', 'storekeeper'), asyncHandler(async (req, res) => {
   const { name, email = null, phone = null, lead_time_days = 7 } = req.body;
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Supplier name is required' });
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) return res.status(400).json({ error: 'Valid supplier email is required' });
   const lead = Number(lead_time_days);
   if (!Number.isInteger(lead) || lead < 0) return res.status(400).json({ error: 'lead_time_days must be a non-negative integer' });
   const [r] = await pool.query(
@@ -113,6 +114,7 @@ router.put('/:id', role('admin', 'manager', 'storekeeper'), asyncHandler(async (
   const id = parseId(req.params.id, 'supplier id');
   const { name, email = null, phone = null, lead_time_days = 7 } = req.body;
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Supplier name is required' });
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) return res.status(400).json({ error: 'Valid supplier email is required' });
   const lead = Number(lead_time_days);
   if (!Number.isInteger(lead) || lead < 0) return res.status(400).json({ error: 'lead_time_days must be a non-negative integer' });
   const [r] = await pool.query(

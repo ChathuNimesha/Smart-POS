@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { api, setToken } from '../api';
 import PasswordInput from './PasswordInput.jsx';
+import { toast } from './Toast.jsx';
+import { isEmail, requiredText, validPassword } from '../validation';
 
 export default function Login({ onLogin }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot' | 'reset'
@@ -21,6 +23,22 @@ export default function Login({ onLogin }) {
   const handleAuth = async (e) => {
     e?.preventDefault();
     setErr(''); setOk(''); setBusy(true);
+    if (!isEmail(f.email) || !requiredText(f.email)) {
+      const message = 'Enter a valid email address';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
+    if (mode === 'register' && !requiredText(f.name)) {
+      const message = 'Full name is required';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
+    if (!String(f.password || '').trim()) {
+      const message = 'Password is required';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
+    if (mode === 'register' && !validPassword(f.password)) {
+      const message = 'Password must be at least 8 characters';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
     try {
       if (mode === 'register') await api('/auth/register', { method: 'POST', body: f });
       const d = await api('/auth/login', { method: 'POST', body: { email: f.email, password: f.password } });
@@ -37,6 +55,10 @@ export default function Login({ onLogin }) {
   const requestReset = async (e) => {
     e?.preventDefault();
     setErr(''); setOk(''); setDevCode(''); setBusy(true);
+    if (!isEmail(f.email) || !requiredText(f.email)) {
+      const message = 'Enter a valid account email address';
+      setErr(message); toast.error(message); setBusy(false); return;
+    }
     try {
       const res = await api('/auth/forgot-password', { method: 'POST', body: { email: f.email } });
       setOk(res.message);
@@ -53,7 +75,12 @@ export default function Login({ onLogin }) {
     e?.preventDefault();
     setErr(''); setOk('');
     if (f.newPassword !== f.confirmPassword) {
-      return setErr('Passwords do not match');
+      const message = 'Passwords do not match';
+      setErr(message); toast.error(message); return;
+    }
+    if (!validPassword(f.newPassword)) {
+      const message = 'Password must be at least 8 characters';
+      setErr(message); toast.error(message); return;
     }
     setBusy(true);
     try {
